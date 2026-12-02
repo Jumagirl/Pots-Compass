@@ -26,7 +26,7 @@ export interface DaySummary {
   key: string; t: number; lp: number; lpDims: Dims; eMorning: number; eEvening: number; eMin: number; eMorningDims: Dims;
   symMean?: number; symMax?: number; fatigue?: number; capacityRated?: number; sleepHours?: number; sleepQuality?: number;
   presync: number; sync: number; triggers: string[]; checkins: number; activities: number; capacity: number;
-  future: boolean; hrStandDelta?: number; spo2?: number; period?: boolean; symptoms: Record<string, number>;
+  future: boolean; hasData: boolean; hrStandDelta?: number; spo2?: number; period?: boolean; symptoms: Record<string, number>;
 }
 export interface Contribution { key: string; label: string; points: number; max: number; text: string; missing?: boolean }
 export interface RiskResult {
@@ -60,7 +60,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   const today = dayStart(now);
   const stamps = [...data.activities.map(a => a.start), ...data.checkins.map(c => c.ts), ...data.standtests.map(x => x.ts)];
   const first = stamps.length ? Math.min(...stamps) : today - 7 * DAY;
-  const start = Math.max(today - 120 * DAY, dayStart(Math.min(first, today - 7 * DAY)) - 2 * DAY);
+  const start = stamps.length ? Math.max(today - 120 * DAY, dayStart(first) - DAY) : today - DAY;
   const end = addDays(today, horizon + 1);
   const H = Math.round((end - start) / HOUR);
   const hIdx = (t: number) => Math.floor((t - start) / HOUR);
@@ -161,7 +161,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   const dayCap = new Map<string, number>();
   const dayLP = new Map<string, number>();
   const dayTrig = new Map<string, string[]>();
-  let lastCeil: { until: number; c: Dims } | null = null;
+  let lastCeil: { at: number; c: Dims } | null = null;
   let curCap = s.baseCapacity;
   let recFactor = 1;
   const lpPrefix = new Float64Array(H + 1);
@@ -219,11 +219,13 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
         const cO = sv(['schwindel', 'herzrasen', 'benommenheit']); if (isNum(cO)) ceil.ortho = 100 - 7 * cO;
         const cC = sv(['brainfog', 'konzentration']); if (isNum(cC)) ceil.cog = 100 - 7 * cC;
         if (isNum(cm)) { for (const d of DIMS) ceil[d] = Math.min(ceil[d], 100 - 5 * cm); }
-        lastCeil = { until: t + 18 * HOUR, c: ceil };
+        lastCeil = { at: t, c: ceil };
         if (isNum(c.capacity)) { const delta = (c.capacity * 10 - overallOf(E)) * 0.35; for (const d of DIMS) E[d] += delta; }
       }
     }
-    if (lastCeil && t < lastCeil.until) for (const d of DIMS) if (E[d] > lastCeil.c[d]) E[d] -= (E[d] - lastCeil.c[d]) * 0.5;
+    // Die Obergrenze aus dem letzten Check-in gilt bis zum nächsten Check-in (max. 7 Tage) und lockert sich erst nach 12 h langsam (+0,25/h) –
+    // so steigt die Energie ohne neue Rückmeldung nicht ungebremst an.
+    if (lastCeil && t - lastCeil.at < 7 * DAY) { const relax = Math.max(0, (t - lastCeil.at) / HOUR - 12) * 0.25; for (const d of DIMS) { const c = lastCeil.c[d] + relax; if (E[d] > c) E[d] -= (E[d] - c) * 0.5; } }
     for (const d of DIMS) E[d] = clamp(E[d], 0, 100);
     hours[h] = { t, e: { ...E }, overall: overallOf(E), lp: lpH[h], rec: rate, deferred: defNow, future: t > now };
     // Tagesende: zeitverzögerte Nachwirkungen einplanen
@@ -269,7 +271,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
       sleepHours: sl?.sleepHours, sleepQuality: slq?.sleepQuality,
       presync: cs.reduce((a, c) => a + (c.presyncope || 0), 0), sync: cs.reduce((a, c) => a + (c.syncope || 0), 0),
       triggers: dayTrig.get(k) || [], checkins: cs.length, activities: data.activities.filter(a => dayKey(a.start) === k).length,
-      capacity: dayCap.get(k) || s.baseCapacity, future: ds > now, hrStandDelta: deltas.length ? Math.max(...deltas) : undefined,
+      capacity: dayCap.get(k) || s.baseCapacity, future: ds > now, hasData: cs.length > 0 || data.activities.some(a => dayKey(a.start) === k), hrStandDelta: deltas.length ? Math.max(...deltas) : undefined,
       spo2: spo.length ? Math.min(...spo) : undefined, period: cs.some(c => c.period),
       symptoms: Object.fromEntries(Object.entries(symAgg).map(([kk, v]) => [kk, mean(v)])),
     });
@@ -302,20 +304,31 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     const r72 = Math.max(l48 / (2 * cap), l72 / (3 * cap));
     add('last72', 15, (r72 - 0.8) / 0.6, `${round(l72)} BP in 72 h (${round(r72 * 100)} % von 3 Tagen)`);
     let over = 0;
-    for (let i = 0; i < 7; i++) { const dd = dayMap.get(dayKey(addDays(dayStart(t), -i))); if (dd && dd.lp > dd.capacity * 1.05 && (i > 0 || dd.t <= t)) over++; }
+    for (let i = 0; i < 7; i++) {
+      const dd = dayMap.get(dayKey(addDays(dayStart(t), -i))); if (!dd) continue;
+      // für den laufenden Tag nur die bisherige (nicht die geschätzte) Belastung zählen
+      const lpD = i === 0 ? lpPrefix[Math.min(H, hIdx(t) + 1)] - lpPrefix[Math.max(0, hIdx(dd.t))] : dd.lp;
+      if (lpD > dd.capacity * 1.05) over++;
+    }
     add('ueberschreitung', 10, over >= 2 ? Math.min(over, 4) / 4 : over * 0.2, over ? `An ${over} der letzten 7 Tage über der geschätzten Grenze` : 'Keine Überschreitung in 7 Tagen');
     add('energie', 15, (55 - hs.overall) / 40, `Geschätzte Energiereserve ${round(hs.overall)}`);
     // Symptome
-    let symD: number | undefined; let symMissing = false;
+    let symD: number | undefined; let symMissing = false; let symAge = 0;
     if (!future) {
       const recent = data.checkins.filter(c => c.ts <= t && c.ts > t - 24 * HOUR).map(c => checkinCore(c, core)).filter(isNum);
       const recent2 = recent.length ? recent : data.checkins.filter(c => c.ts <= t && c.ts > t - 48 * HOUR).map(c => checkinCore(c, core)).filter(isNum);
-      if (recent2.length) symD = mean(recent2) - symBaseline; else symMissing = true;
+      if (recent2.length) symD = mean(recent2) - symBaseline;
+      else {
+        // Fehlende Daten ≠ Symptomfreiheit: letzten bekannten Wert (max. 7 Tage alt) vorsichtig fortschreiben
+        symMissing = true;
+        const last = data.checkins.filter(c => c.ts <= t && c.ts > t - 7 * DAY && isNum(checkinCore(c, core))).sort((a, b) => b.ts - a.ts)[0];
+        if (last) { const age = (t - last.ts) / DAY; symD = ((checkinCore(last, core) as number) - symBaseline) * Math.pow(0.85, Math.max(0, age - 1)); symAge = age; }
+      }
     } else {
       const last = data.checkins.filter(c => c.ts <= now && c.ts > now - 72 * HOUR).map(c => checkinCore(c, core)).filter(isNum);
       symD = last.length ? (mean(last) - symBaseline) * Math.pow(0.6, daysAhead) : undefined; symMissing = !last.length;
     }
-    add('symptome', 12, isNum(symD) ? symD / 3 : 0, isNum(symD) ? `${symD >= 0 ? '+' : ''}${round(symD, 1)} gegenüber deinem Normalniveau (${round(symBaseline, 1)})${symBaselineKnown ? '' : ' – Normalniveau noch geschätzt'}` : 'Keine aktuellen Symptomdaten – das erhöht die Unsicherheit, bedeutet aber nicht Symptomfreiheit', symMissing);
+    add('symptome', 20, isNum(symD) ? symD / 4 : 0, isNum(symD) ? `${symD >= 0 ? '+' : ''}${round(symD, 1)} gegenüber deinem Normalniveau (${round(symBaseline, 1)})${symBaselineKnown ? '' : ' – Normalniveau noch geschätzt'}${symMissing && !future ? ` – letzter Check-in vor ${round(symAge, 1)} Tagen, Wert wird vorsichtig fortgeschrieben` : ''}` : 'Keine aktuellen Symptomdaten – das erhöht die Unsicherheit, bedeutet aber nicht Symptomfreiheit', symMissing);
     // Erschöpfungstrend
     const fs: number[] = []; for (let i = 3; i >= 0; i--) { const dd = dayMap.get(dayKey(addDays(dayStart(t), -i))); if (dd && isNum(dd.fatigue) && !dd.future) fs.push(dd.fatigue); }
     let rising = 0; for (let i = 1; i < fs.length; i++) if (fs[i] > fs[i - 1] + 0.2) rising++; else rising = 0;
@@ -340,7 +353,9 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     // Trigger
     const trig = new Set<string>([...(dayTrig.get(k) || []), ...(dayTrig.get(dayKey(t - DAY)) || [])]);
     if (over >= 2) trig.add('mehrereTage');
-    const tScore = [...trig].reduce((a, x) => a + (s.triggerWeights[x] ?? 1), 0);
+    const ACT_TRIG = ['warmDuschen', 'stehen', 'sitzen', 'treppen'];
+    // Aktivitätsbezogene Trigger stecken schon in den Belastungspunkten → nur halb gewichtet
+    const tScore = [...trig].reduce((a, x) => a + (s.triggerWeights[x] ?? 1) * (ACT_TRIG.includes(x) ? 0.5 : 1), 0);
     add('trigger', 12, (tScore - 1) / 4, trig.size ? `Aktiv: ${[...trig].map(trigLabel).join(', ')}` : 'Keine Trigger erfasst');
     // Nachwirkungen
     let pend = 0; for (let i = hIdx(t); i < Math.min(deferred.length, hIdx(t) + 24); i++) pend += deferred[i];
@@ -365,8 +380,12 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     const ck7 = data.checkins.filter(c => c.ts <= Math.min(t, now) && c.ts > Math.min(t, now) - 7 * DAY).length;
     const actDays = new Set(data.activities.filter(a => a.start <= Math.min(t, now) && a.start > Math.min(t, now) - 7 * DAY).map(a => dayKey(a.start))).size;
     const hist = stamps.length ? (Math.min(t, now) - Math.min(...stamps)) / DAY : 0;
-    const last24 = data.checkins.some(c => c.ts <= Math.min(t, now) && c.ts > Math.min(t, now) - 30 * HOUR);
-    let q = 0.4 * Math.min(1, ck7 / 7) + 0.3 * Math.min(1, actDays / 5) + 0.2 * clamp(hist / 21) + 0.1 * (last24 ? 1 : 0);
+    const ref = Math.min(t, now);
+    const lastCk = Math.max(0, ...data.checkins.filter(c => c.ts <= ref).map(c => c.ts));
+    const sinceCk = (ref - lastCk) / HOUR;
+    const recency = sinceCk <= 30 ? 1 : sinceCk <= 48 ? 0.5 : 0;
+    let q = 0.3 * Math.min(1, ck7 / 7) + 0.25 * Math.min(1, actDays / 5) + 0.2 * clamp(hist / 21) + 0.25 * recency;
+    if (sinceCk > 72) q = Math.min(q, 0.28); // ohne Check-in seit 3 Tagen: unzureichend (grau)
     if (future) q *= Math.pow(0.93, daysAhead);
     const uncertainty = Math.min(45, round(8 + (1 - q) * 30 + daysAhead * 4));
     C.sort((a, b) => b.points - a.points);
@@ -397,14 +416,14 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   const usedToday = lpPrefix[Math.min(H, nowH + 1)] - lpPrefix[Math.max(0, hIdx(today))];
   const load = { h24: lpWin(now, 24), h48: lpWin(now, 48), h72: lpWin(now, 72) };
   let pend = 0; for (let i = nowH; i < Math.min(deferred.length, nowH + 36); i++) pend += deferred[i];
-  const mornings = days.filter(d => !d.future && d.t < today && d.t >= today - 14 * DAY).map(d => d.eMorning);
+  const mornings = days.filter(d => !d.future && d.hasData && d.t < today && d.t >= today - 14 * DAY).map(d => d.eMorning);
   const typical = mornings.length >= 3 ? median(mornings) : 65;
   const todayD = dayMap.get(dayKey(now));
   let regen = { label: 'Weitgehend erholt', color: 'green', text: 'Keine Hinweise auf eine unvollständige Erholung.' };
   if (load.h72 / (3 * capToday) > 1.05) regen = { label: 'Belastung noch nicht ausgeglichen', color: 'orange', text: 'Die letzten drei Tage lagen zusammen über deiner geschätzten Belastbarkeit.' };
   else if (pend > 3) regen = { label: 'Nachwirkungen möglich', color: 'yellow', text: 'Eine frühere Belastung könnte sich zeitverzögert noch bemerkbar machen.' };
   else if (todayD && todayD.eMorning < typical - 10) regen = { label: 'Unvollständige Regeneration', color: 'yellow', text: `Morgendliche Energie ${round(todayD.eMorning)} liegt unter deinem üblichen Wert (${round(typical)}).` };
-  if (risk.quality < 0.3) regen = { ...regen, color: 'grey', text: regen.text + ' (Datengrundlage noch gering)' };
+  if (risk.quality < 0.3) regen = { label: 'Noch zu wenig Daten', color: 'grey', text: 'Für eine Einschätzung braucht es aktuelle Check-ins und erfasste Aktivitäten.' };
 
   const activeTriggers = [...new Set([...(dayTrig.get(dayKey(now)) || []), ...(dayTrig.get(dayKey(now - DAY)) || [])])];
 
@@ -416,10 +435,16 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
 }
 
 /** Tage bis zur Rückkehr der Morgenenergie auf das Ausgangsniveau nach einem Stichtag (max. Horizont). */
-export function recoveryDays(r: EngineResult, fromKey: string, refLevel?: number): number | null {
-  const idx = r.forecast.findIndex(f => f.key === fromKey);
+/** Regenerationsdauer eines Szenarios: Tage nach dem Stichtag, bis die Morgenenergie wieder höchstens 3 Punkte
+ *  unter dem unveränderten Plan liegt. 0 = kein spürbarer Unterschied. null = nicht innerhalb des Horizonts. */
+export function recoveryDays(sim: EngineResult, plan: EngineResult, fromKey: string): number | null {
+  const idx = sim.forecast.findIndex(f => f.key === fromKey);
   if (idx < 0) return null;
-  const ref = refLevel ?? r.forecast[idx].eMorning;
-  for (let i = idx + 1; i < r.forecast.length; i++) if (r.forecast[i].eMorning >= ref - 3) return i - idx;
-  return null;
+  let worst = 0;
+  for (let i = idx; i < sim.forecast.length; i++) {
+    const p = plan.forecast.find(f => f.key === sim.forecast[i].key); if (!p) break;
+    const gap = p.eMorning - sim.forecast[i].eMorning; if (gap > worst) worst = gap;
+    if (i > idx && gap <= 3) return worst <= 3 ? 0 : i - idx;
+  }
+  return worst <= 3 ? 0 : null;
 }

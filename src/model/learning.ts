@@ -168,7 +168,7 @@ export function insights(data: Data, r: EngineResult): Insights {
   for (const c of crashes) for (let i = 1; i <= 3; i++) { const d = r.dayMap.get(dayKey(addDays(dayStart(c.start), -i))); if (d) Object.entries(d.symptoms).forEach(([k, v]) => (preAgg[k] ||= []).push(v)); }
   const preCrash = Object.entries(preAgg).filter(([k, v]) => v.length >= 2 && allAgg[k]?.length >= 5).map(([k, v]) => ({ key: k, label: symLabel(k), delta: round(mean(v) - mean(allAgg[k]), 2) })).filter(x => x.delta > 0.3).sort((a, b) => b.delta - a.delta).slice(0, 6);
   // Crash-Statistik
-  const durs = crashes.filter(c => c.end).map(c => ((c.end as number) - c.start) / DAY);
+  const durs = crashes.filter(c => c.end).map(c => Math.max(1, Math.ceil(((c.end as number) - c.start) / DAY - 0.05)));
   const recs = crashes.map(c => c.recoveryDays ?? (c.baselineReturn ? (c.baselineReturn - c.start) / DAY : undefined)).filter(isNum);
   const pm = new Map<string, number>();
   for (let i = 5; i >= 0; i--) { const d = new Date(r.now); d.setDate(1); d.setMonth(d.getMonth() - i); pm.set(`${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}`, 0); }
@@ -228,7 +228,7 @@ export function probability(data: Data, r: EngineResult): ProbResult {
   if (daysWithData < 60 || crashes.length < 3) return { available: false, reason: `Für eine statistische Wahrscheinlichkeit braucht es mindestens 60 Tage mit Check-ins und 3 dokumentierte Crashs (aktuell ${daysWithData} Tage, ${crashes.length} Crashs). Bis dahin siehst du nur den heuristischen Risikoindex.` };
   const starts = crashes.map(c => dayStart(c.start));
   const rows: { x: number[]; y: number }[] = [];
-  const feat = (key: string) => { const rr = r.retroRisk.get(key); const d = r.dayMap.get(key); if (!rr || !d) return null; const c72 = rr.contributions.find(c => c.key === 'last72'); const cs = rr.contributions.find(c => c.key === 'symptome'); return [rr.index / 100, (c72?.points || 0) / 15, (cs?.points || 0) / 12]; };
+  const feat = (key: string) => { const rr = r.retroRisk.get(key); const d = r.dayMap.get(key); if (!rr || !d) return null; const c72 = rr.contributions.find(c => c.key === 'last72'); const cs = rr.contributions.find(c => c.key === 'symptome'); return [rr.index / 100, (c72?.points || 0) / 15, (cs?.points || 0) / 20]; };
   for (const d of r.days) {
     if (d.future || d.t > dayStart(r.now) - 3 * DAY) continue;
     if (crashes.some(c => d.t >= dayStart(c.start) && d.t <= (c.end ?? c.start))) continue; // während eines Crashs nicht

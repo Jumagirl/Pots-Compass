@@ -15,7 +15,7 @@ export function Dashboard({ go, quick }: { go: (p: string) => void; quick: (k: s
   const capLeft = Math.max(0, cap - used);
   const recs = recommendations(data, r, ins);
   const warns = earlyWarnings(data, r, ins);
-  const lastCk = [...data.checkins].sort((a, b) => b.ts - a.ts)[0];
+  const lastCk = [...data.checkins].sort((a, b) => b.ts - a.ts).find(c => data.settings.coreSymptoms.some(k => isNum(c.symptoms[k])));
   const lastCore = lastCk ? data.settings.coreSymptoms.map(k => lastCk.symptoms[k]).filter(isNum) : [];
   const sev = lastCore.length ? round(lastCore.reduce((a, b) => a + b, 0) / lastCore.length, 1) : null;
   const upcoming = data.events.filter(e => eventCounts(e) && e.start > now).sort((a, b) => a.start - b.start).slice(0, 4);
@@ -32,11 +32,12 @@ export function Dashboard({ go, quick }: { go: (p: string) => void; quick: (k: s
       )}
       <div className="rings">
         <Ring value={grey ? null : r.current.overall} color={eCol} label="Energiereserve" sub="geschätzt" />
-        <Ring value={r.risk.index} color={r.risk.color} label="Crash-Risikoindex" sub={grey ? 'zu wenig Daten' : `± ${r.risk.uncertainty}`} />
+        <Ring value={grey ? null : r.risk.index} color={r.risk.color} label="Crash-Risikoindex" sub={grey ? 'zu wenig Daten' : `± ${r.risk.uncertainty}`} />
       </div>
       <p className="muted tiny center">Energiereserve = subjektives Modell, keine messbare Größe. Risikoindex = heuristische Einschätzung ({COLOR_LABEL[r.risk.color]}), keine Wahrscheinlichkeit und keine Garantie. Datengrundlage: <b>{r.risk.qualityLabel}</b>.</p>
 
       <Card title="Heutige Belastbarkeit" right={<span className="muted">{round(used)} / {round(cap)} BP</span>}>
+        {grey && <div className="muted tiny">Noch Startschätzung – wird mit deinen Check-ins und Aktivitäten persönlicher.</div>}
         <Bar value={used} max={cap} color={used > cap ? 'red' : used > cap * 0.75 ? 'orange' : 'green'} />
         <div className="muted small">{used > cap ? 'Die geschätzte Tagesbelastbarkeit ist heute bereits überschritten.' : `Noch etwa ${round(capLeft)} Belastungspunkte – das entspricht z. B. ${examples(capLeft)}.`}</div>
         <div className="dims">

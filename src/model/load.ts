@@ -45,7 +45,7 @@ export function activitySegment(a: ActivityEntry, type?: ActivityType): Segment 
   const heat = a.tempC && a.tempC > 25 ? 1 + 0.04 * Math.min(10, a.tempC - 25) : 1;
   const lp = loadPoints(intensity, a.durationMin, pf, heat);
   const tags = [...(type?.tags ?? [])];
-  if (a.position === 'stehend' && a.durationMin >= 15 && !tags.includes('stehen')) tags.push('stehen');
+  if (a.position === 'stehend' && a.durationMin >= 15 && !tags.includes('stehen') && !tags.includes('warmDuschen')) tags.push('stehen');
   if (a.position === 'sitzend' && a.durationMin >= 120 && intensity >= 2 && !tags.includes('sitzen')) tags.push('sitzen');
   if (heat > 1) tags.push('hitze');
   return {

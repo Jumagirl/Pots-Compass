@@ -110,11 +110,21 @@ export function Activities() {
 }
 
 export function TypeForm({ type, onDone }: { type?: ActivityType; onDone: () => void }) {
-  const { save, remove, toast } = useStore();
+  const { save, saveMany, remove, toast, data, setSettings } = useStore();
   const [t, setT] = useState<ActivityType>(() => type ? { ...type, dims: { ...type.dims } } : { id: uid(), name: '', load: 3, learnedOffset: 0, dims: { phys: 3, ortho: 3, cog: 3, emo: 1 }, position: 'sitzend', category: 'Eigene', favorite: true, custom: true, defaultMin: 30, tags: [] });
   const set = (p: Partial<ActivityType>) => setT(x => ({ ...x, ...p }));
   return (
-    <form onSubmit={async e => { e.preventDefault(); if (!t.name.trim()) return; await save('types', t); toast('Aktivität gespeichert'); onDone(); }}>
+    <form onSubmit={async e => {
+      e.preventDefault(); if (!t.name.trim()) return;
+      if (type && (type.learnedOffset !== t.learnedOffset || type.load !== t.load)) {
+        // manuelle Änderung: gelernte Anpassungen dieser Aktivität als zurückgenommen markieren und sperren
+        const tg = 'activity:' + t.id;
+        const act = data.adjustments.filter(a => a.target === tg && a.active);
+        if (act.length) await saveMany('adjustments', act.map(a => ({ ...a, active: false })));
+        if (!data.settings.locks.includes(tg)) await setSettings({ locks: [...data.settings.locks, tg] });
+      }
+      await save('types', t); toast('Aktivität gespeichert'); onDone();
+    }}>
       <Text label="Name" value={t.name} onChange={v => set({ name: v })} />
       <Scale label="Startbelastung" value={t.load} onChange={v => set({ load: v ?? 0 })} />
       {t.learnedOffset !== 0 && <div className="row between"><span className="muted small">Gelernte Anpassung: {t.learnedOffset > 0 ? '+' : ''}{t.learnedOffset}</span><Btn small kind="ghost" onClick={() => set({ learnedOffset: 0 })}>Zurücksetzen</Btn></div>}

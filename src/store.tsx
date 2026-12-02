@@ -47,7 +47,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const ins = useMemo(() => (data && r ? insights(data, r) : null), [data, r]);
 
   // Automatische Crash-Erkennung & Lernen, wenn sich Einträge ändern (nicht bei reinen Einstellungsänderungen)
-  const sig = data ? [data.activities.length, data.checkins.length, data.crashes.length, data.standtests.length, Math.max(0, ...data.checkins.map(c => c.ts)), Math.max(0, ...data.activities.map(a => a.start))].join('|') : '';
+  const sig = data ? [data.activities.length, data.checkins.length, data.crashes.length, data.standtests.length,
+    data.checkins.reduce((a, c) => a + c.ts / 1e6 + Object.values(c.symptoms).reduce((x, y) => x + y, 0) + (c.syncope || 0) * 7 + (c.capacity ?? 0) * 3, 0),
+    data.activities.reduce((a, x) => a + x.start / 1e6 + x.durationMin, 0), data.crashes.map(c => c.status).join('')].join('|') : '';
   const lastSig = useRef('');
   useEffect(() => {
     if (!data || !r || sig === lastSig.current) return;
@@ -55,8 +57,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const h = setTimeout(async () => {
       let changed = false;
       if (data.settings.autoCrash) {
-        const { create, update } = detectCrashes(data, r);
-        if (create.length || update.length) { await db.putMany('crashes', [...create, ...update]); changed = true; if (create.length) toast(`${create.length} mögliche(r) Crash erkannt – bitte unter Symptome → Crashs prüfen`); }
+        const { create, update, remove } = detectCrashes(data, r);
+        if (create.length || update.length) { await db.putMany('crashes', [...create, ...update]); changed = true; if (create.length) toast(`${create.length === 1 ? 'Möglicher Crash' : `${create.length} mögliche Crashs`} erkannt – bitte unter Symptome → Crashs prüfen`); }
+        for (const id of remove) { await db.del('crashes', id); changed = true; }
       }
       // Lernen höchstens einmal pro Tag, damit Anpassungen schrittweise und nachvollziehbar bleiben
       if (data.settings.autoLearn && data.settings.lastLearn !== dayKey(now)) {

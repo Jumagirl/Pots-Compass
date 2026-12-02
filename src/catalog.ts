@@ -17,7 +17,7 @@ export const DEFAULT_TYPES: ActivityType[] = [
   T('gaming-ranked', 'Ranked-Gaming', 5, { phys: 1, ortho: 3, cog: 8, emo: 7 }, 'sitzend', 'Freizeit', 60),
   T('sitzen-lang', 'Längeres aufrechtes Sitzen', 4, { phys: 2, ortho: 7, cog: 1, emo: 0 }, 'sitzend', 'Alltag', 90, ['sitzen']),
   T('zaehne-steh', 'Zähneputzen im Stehen', 4, { phys: 2, ortho: 7, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 5, ['stehen']),
-  T('foehnen', 'Haare föhnen', 5, { phys: 5, ortho: 6, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 10, ['stehen', 'hitze']),
+  T('foehnen', 'Haare föhnen', 5, { phys: 5, ortho: 6, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 10, ['stehen']),
   T('kochen', 'Essen zubereiten', 5, { phys: 5, ortho: 7, cog: 3, emo: 0 }, 'stehend', 'Haushalt', 30, ['stehen']),
   T('telefon', 'Telefonate', 3, { phys: 0, ortho: 1, cog: 5, emo: 4 }, 'sitzend', 'Sozial', 20),
   T('besuch', 'Besuch empfangen', 5, { phys: 2, ortho: 4, cog: 5, emo: 5 }, 'wechselnd', 'Sozial', 120),
@@ -26,8 +26,8 @@ export const DEFAULT_TYPES: ActivityType[] = [
   T('einkaufen', 'Einkaufen', 7, { phys: 7, ortho: 8, cog: 4, emo: 3 }, 'stehend', 'Termine', 60, ['stehen']),
   T('stehen-lang', 'Längeres Stehen', 8, { phys: 4, ortho: 10, cog: 1, emo: 1 }, 'stehend', 'Alltag', 20, ['stehen']),
   T('treppen', 'Treppensteigen', 9, { phys: 10, ortho: 8, cog: 0, emo: 0 }, 'stehend', 'Mobilität', 3, ['treppen']),
-  T('duschen-warm', 'Warm duschen', 9, { phys: 6, ortho: 10, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 15, ['warmDuschen', 'hitze'], true),
-  T('duschen-haare', 'Duschen inklusive Haarewaschen', 10, { phys: 8, ortho: 10, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 20, ['warmDuschen', 'hitze']),
+  T('duschen-warm', 'Warm duschen', 9, { phys: 6, ortho: 10, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 15, ['warmDuschen'], true),
+  T('duschen-haare', 'Duschen inklusive Haarewaschen', 10, { phys: 8, ortho: 10, cog: 0, emo: 0 }, 'stehend', 'Körperpflege', 20, ['warmDuschen']),
 ];
 
 export const SYMPTOMS: { key: string; label: string }[] = [

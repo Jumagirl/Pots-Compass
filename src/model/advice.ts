@@ -88,6 +88,6 @@ export function safetyAlerts(data: Data, now: number): SafetyAlert[] {
   if (syn30 >= 2) { const id = 'syn:' + dayKey(now).slice(0, 7); if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: `In den letzten 30 Tagen hast du ${syn30} Ohnmachten dokumentiert. Wiederkehrende Ohnmachten sollten ärztlich abgeklärt werden und nicht automatisch POTS zugeschrieben werden.` }); }
   // deutliche Verschlechterung
   const crashLong = data.crashes.find(c => c.status !== 'verworfen' && !c.end && c.start < now - 7 * DAY);
-  if (crashLong) { const id = 'long:' + crashLong.id; if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: 'Eine Verschlechterung dauert schon über eine Woche an. Bitte sprich mit deiner Ärztin oder deinem Arzt – nicht jede Verschlechterung muss an POTS liegen.' }); }
+  if (crashLong) { const id = 'long:' + crashLong.id; if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: 'Ein Crash ist seit über einer Woche als „andauernd“ eingetragen. Falls er vorbei ist, trag bitte unter Symptome → Crashs das Ende ein. Hält die Verschlechterung wirklich so lange an, sprich bitte mit deiner Ärztin oder deinem Arzt – nicht jede Verschlechterung muss an POTS liegen.' }); }
   return out;
 }

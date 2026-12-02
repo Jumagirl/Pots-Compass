@@ -12,9 +12,9 @@ export function makeDemo(now = Date.now()): Data {
   const tm = new Map(types.map(t => [t.id, t]));
   const activities: ActivityEntry[] = [], checkins: CheckIn[] = [], standtests: StandTest[] = [];
   const today = dayStart(now);
-  const DAYS = 56;
+  const DAYS = 80;
   let carry = 0; let periodDay = -1;
-  const heavyDays = new Set([DAYS - 40, DAYS - 39, DAYS - 22, DAYS - 9]);
+  const heavyDays = new Set([DAYS - 70, DAYS - 52, DAYS - 51, DAYS - 40, DAYS - 39, DAYS - 22, DAYS - 9]);
   for (let i = DAYS; i >= 0; i--) {
     const ds = addDays(today, -i); const isToday = i === 0;
     const add = (typeId: string, h: number, dur: number, extra: Partial<ActivityEntry> = {}) => {

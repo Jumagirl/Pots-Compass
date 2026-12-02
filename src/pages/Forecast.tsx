@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import type { CalEvent, EventKind, Position } from '../types';
 import { Btn, Card, Chips, COLORS, Details, Empty, Select, Num } from '../ui/common';
-import { LineChart } from '../ui/charts';
+import { BarChart, LineChart } from '../ui/charts';
 import { COLOR_LABEL, recoveryDays, run, EngineResult } from '../model/engine';
 import { activitySegment, eventSegments, Segment } from '../model/load';
 import { probability } from '../model/learning';
@@ -80,11 +80,14 @@ function Simulator() {
     { label: 'Zwei Termine an Folgetagen', ch: [{ kind: 'termin', eventKind: 'Arzttermin', day: 1, hour: 10 }, { kind: 'termin', eventKind: 'Behördentermin', day: 2, hour: 10 }] },
     { label: 'Zusätzlicher Ruhetag morgen', ch: [{ kind: 'ruhetag', day: 1 }] },
     { label: 'Duschen sitzend statt stehend', base: [{ kind: 'aktivitaet', typeId: 'duschen-warm', day: 0, hour: Math.min(22, nowH), durationMin: 15, position: 'stehend' }], ch: [{ kind: 'aktivitaet', typeId: 'duschen-warm', day: 0, hour: Math.min(22, nowH), durationMin: 15, position: 'sitzend' }] },
-    { label: 'Arzttermin am Mittwoch', ch: [{ kind: 'termin', eventKind: 'Arzttermin', day: Math.min(6, nextWeekday(now, 3)), hour: 10 }] },
+    { label: 'Arzttermin am Mittwoch', ch: [{ kind: 'termin', eventKind: 'Arzttermin', day: nextWeekday(now, 3), hour: 10 }] },
   ];
 
   const sim = useMemo(() => {
     if (!changes.length && !baseChanges.length) return null;
+    const all = [...changes, ...baseChanges];
+    const maxDay = Math.max(0, ...all.map(c => ('day' in c ? c.day : 0)));
+    const horizon = Math.min(14, Math.max(7, maxDay + 4)); // Folgetage eines späten Termins bleiben sichtbar
     const build = (chs: Change[]) => {
       const extra: Segment[] = []; const removed = new Set<string>(); const rest = new Set<string>();
       for (const c of chs) {
@@ -93,15 +96,14 @@ function Simulator() {
         if (c.kind === 'entfernen') removed.add(c.eventId);
         if (c.kind === 'ruhetag') { rest.add(dayKey(addDays(today, c.day))); data.events.filter(e => dayKey(e.start) === dayKey(addDays(today, c.day)) && !e.medical).forEach(e => removed.add(e.id)); }
       }
-      return run(data, now, { extraSegments: extra, removedEvents: removed, restDays: rest, noRetro: true });
+      return run(data, now, { extraSegments: extra, removedEvents: removed, restDays: rest, noRetro: true, horizon });
     };
-    const A: EngineResult = baseChanges.length ? build(baseChanges) : r;
+    const plan = build([]);
+    const A: EngineResult = baseChanges.length ? build(baseChanges) : plan;
     const B = build(changes);
-    const firstDay = Math.min(...[...changes, ...baseChanges].map(c => ('day' in c ? c.day : 0)));
+    const firstDay = Math.min(...all.map(c => ('day' in c ? c.day : 0)));
     const k = dayKey(addDays(today, firstDay));
-    const ref = r.forecast.find(f => f.key === k)?.eMorning;
-    const recA = recoveryDays(A, k, ref), recB = recoveryDays(B, k, ref);
-    return { A, B, recA, recB, k };
+    return { A, B, recA: baseChanges.length ? recoveryDays(A, plan, k) : 0, recB: recoveryDays(B, plan, k), k, horizon };
   }, [changes, baseChanges, data, r, now]);
 
   const applyPreset = (p: typeof presets[number]) => { setTitle(p.label); setChanges(p.ch.map(c => ({ ...c, id: uid() }) as Change)); setBaseChanges((p.base || []).map(c => ({ ...c, id: uid() }) as Change)); };
@@ -119,7 +121,7 @@ function Simulator() {
     if (c.kind === 'entfernen') return `Ohne Termin „${data.events.find(e => e.id === c.eventId)?.title}“`;
     return `Ruhetag ${relDay(addDays(today, c.day), now)}`;
   };
-  const days = r.forecast.map(f => wd(f.t));
+  const days = (sim ? sim.B.forecast : r.forecast).map(f => wd(f.t));
   const future = data.events.filter(e => e.start > now && e.start < addDays(today, 7) && e.status === 'geplant');
   const dayOpts = [0, 1, 2, 3, 4, 5, 6];
   const dayLabels = Object.fromEntries(dayOpts.map(d => [String(d), relDay(addDays(today, d), now)]));
@@ -162,14 +164,17 @@ function Simulator() {
           { name: baseChanges.length ? 'B' : 'Mit Szenario', color: 'var(--red)', values: sim.B.forecast.map(f => f.risk.index), band: sim.B.forecast.map(f => [f.risk.index - f.risk.uncertainty, f.risk.index + f.risk.uncertainty]) },
         ]} />
         <div className="label">Erwartete Regenerationsdauer</div>
+        <BarChart height={110} labels={[baseChanges.length ? 'A' : 'Aktueller Plan', baseChanges.length ? 'B' : 'Mit Szenario']}
+          values={[sim.recA ?? sim.horizon, sim.recB ?? sim.horizon]} colors={['var(--muted)', 'var(--accent)']} unit=" Tage" />
         <div className="grid2">
-          <div className="mini card"><div className="muted tiny">{baseChanges.length ? 'A' : 'Aktueller Plan'}</div><div className="mid">{sim.recA === null ? 'länger als Prognosezeitraum' : sim.recA <= 1 ? '≤ 1 Tag' : `≈ ${sim.recA} Tage`}</div></div>
-          <div className="mini card"><div className="muted tiny">{baseChanges.length ? 'B' : 'Mit Szenario'}</div><div className="mid">{sim.recB === null ? 'länger als Prognosezeitraum' : sim.recB <= 1 ? '≤ 1 Tag' : `≈ ${sim.recB} Tage`}</div></div>
+          {[[baseChanges.length ? 'A' : 'Aktueller Plan', sim.recA], [baseChanges.length ? 'B' : 'Mit Szenario', sim.recB]].map(([l, v]) => (
+            <div key={String(l)} className="mini card"><div className="muted tiny">{l}</div><div className="mid">{v === null ? `> ${sim.horizon} Tage` : v === 0 ? 'keine spürbare' : v === 1 ? '≈ 1 Tag' : `≈ ${v} Tage`}</div></div>
+          ))}
         </div>
         <table className="tbl small"><thead><tr><th>Tag</th><th>Energie (Tiefstwert)</th><th>Risiko</th></tr></thead><tbody>
           {sim.B.forecast.map((f, i) => { const a = sim.A.forecast[i]; const d = f.risk.index - a.risk.index; return <tr key={f.key}><td>{relDay(f.t, now)}</td><td>{round(a.eMin)} → <b>{round(f.eMin)}</b></td><td>{a.risk.index} → <b style={{ color: COLORS[f.risk.color] }}>{f.risk.index}</b>{d ? <span className="muted tiny"> ({d > 0 ? '+' : ''}{d})</span> : null} <span className="muted tiny">±{f.risk.uncertainty}</span></td></tr>; })}
         </tbody></table>
-        <p className="muted tiny">Regenerationsdauer = Tage, bis die geschätzte Morgenenergie wieder das Ausgangsniveau erreicht. Je weiter in der Zukunft, desto unsicherer. Keine Garantie.</p>
+        <p className="muted tiny">Regenerationsdauer = Tage nach dem ersten veränderten Tag, bis die geschätzte Morgenenergie wieder auf dem Niveau deines unveränderten Plans liegt (höchstens 3 Punkte darunter). Je weiter in der Zukunft, desto unsicherer. Keine Garantie.</p>
       </> : <Empty>Wähle oben ein Beispiel oder stelle ein eigenes Szenario zusammen.</Empty>}
     </Card>
   );

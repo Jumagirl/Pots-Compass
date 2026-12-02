@@ -9,7 +9,7 @@ Jede Aktivität und jeder Termin wird in Belastungspunkte umgerechnet:
 > BP = 20 · (Intensität / 10)^1,8 · (Dauer / 30 min)^0,75 · Positionsfaktor · Hitzefaktor
 
 - **Intensität** (0–10): Wert aus dem Aktivitätskatalog plus gelernte Anpassung, oder die Angabe im einzelnen Eintrag.
-- Der Exponent 1,8 gewichtet **kurze, intensive** Belastungen überproportional. Der Exponent 0,75 sorgt dafür, dass **lange, leichte** Belastungen weniger stark ansteigen. Beispiel mit Startwerten: 15 min warm duschen ≈ 12 BP, 3 h Fernsehen ≈ 1 BP, 60 min Einkaufen ≈ 18 BP.
+- Der Exponent 1,8 gewichtet **kurze, intensive** Belastungen überproportional. Der Exponent 0,75 sorgt dafür, dass **lange, leichte** Belastungen weniger stark ansteigen. Beispiel mit Startwerten: 15 min warm duschen ≈ 10 BP, 3 h Fernsehen ≈ 1 BP, 60 min Einkaufen ≈ 18 BP.
 - **Positionsfaktor**: liegend 0,7 · sitzend 1,0 · wechselnd 1,1 · stehend 1,25, relativ zur üblichen Position der Aktivität. Duschen im Sitzen statt im Stehen ergibt deshalb etwa 20 % weniger Belastung und eine geringere orthostatische Komponente.
 - **Hitzefaktor**: ab 25 °C +4 % je Grad (max. +40 %).
 - Jede Aktivität verteilt ihre BP auf vier Belastungsarten: **körperlich, orthostatisch, kognitiv, emotional**.
@@ -32,7 +32,8 @@ Pro Stunde:
   - Einflussfaktoren des Tages (Infekt, Schlafmangel, Hitze, wenig getrunken/gegessen, Menstruation, Schmerzen, Verdauung, Stress): je −6 % · Triggergewicht, mindestens 40 % der Erholung bleiben.
   - **Unvollständige Regeneration**: Liegt die Belastung der letzten 72 h über dreimal der Tagesbelastbarkeit, verlangsamt sich die Erholung.
 - **Zeitverzögerte Nachwirkungen**: Was ein Tag über der geschätzten Belastbarkeit liegt (Überschuss) · Empfindlichkeit (Start 0,5) · 0,6, plus erwartete Nachwirkungen von Terminen, wird nach der gelernten Verzögerung (Start: 1 Tag) über 16 Stunden ab ca. 8 Uhr abgezogen.
-- **Deine Rückmeldungen korrigieren das Modell**: Ein Check-in begrenzt die Reserve nach oben (z. B. Erschöpfung → körperlich, Schwindel/Herzrasen → orthostatisch, Brain Fog → kognitiv). Deine eingeschätzte Belastbarkeit zieht die Reserve zu 35 % in deine Richtung.
+- **Deine Rückmeldungen korrigieren das Modell**: Ein Check-in begrenzt die Reserve nach oben (z. B. Erschöpfung → körperlich, Schwindel/Herzrasen → orthostatisch, Brain Fog → kognitiv). Diese Obergrenze gilt bis zum nächsten Check-in (höchstens 7 Tage) und lockert sich erst nach 12 Stunden langsam (+0,25 je Stunde). Ohne neue Check-ins steigt die Energie also nicht ungebremst an. Deine eingeschätzte Belastbarkeit zieht die Reserve zu 35 % in deine Richtung.
+- Die Simulation beginnt einen Tag vor deinem ersten Eintrag. Tage ohne Einträge werden im Verlauf als „keine Einträge“ gekennzeichnet und nicht für Vergleichswerte genutzt.
 
 ## 3. Tagesbelastbarkeit
 
@@ -51,11 +52,11 @@ Der Index ist eine **transparente Heuristik**, also eine Summe nachvollziehbarer
 | Belastung 48–72 h | 15 | Summe im Verhältnis zu 2 bzw. 3 Tagen |
 | Wiederholte Überschreitung | 10 | Tage der letzten 7 über der Grenze |
 | Niedrige Energiereserve | 15 | unter 55 |
-| Symptome über Normalniveau | 12 | Kernsymptome der letzten 24 (bzw. 48) h |
+| Symptome über Normalniveau | 20 | Kernsymptome der letzten 24 (bzw. 48) h; volle Punkte ab +4 |
 | Erschöpfung steigt | 7 | mehrere Tage in Folge |
 | Puls höher als gewohnt | 6 | Stehtest oder Aktivitätspuls gegenüber deinem Median |
 | Mehr Präsynkopen | 8 | 72 h im Vergleich zu den 14 Tagen davor; Synkopen zählen stärker |
-| Mehrere Trigger | 12 | Summe der Triggergewichte der letzten 48 h |
+| Mehrere Trigger | 12 | Summe der Triggergewichte der letzten 48 h. Aktivitätsbezogene Trigger (warme Dusche, Stehen, Sitzen, Treppen) zählen nur halb, weil sie schon in den Belastungspunkten stecken. Ein einzelner Trigger allein ergibt noch keine Punkte. |
 | Verzögerte Nachwirkungen | 8 | in den nächsten 24 h erwartet |
 | Verschlechterung trotz Ruhe | 6 | Symptome ≥ 1,5 über Normalniveau bei geringer Belastung |
 | Sinkende Belastbarkeit | 5 | eigene Einschätzung: letzte 3 Tage vs. Vorwoche |
@@ -63,10 +64,10 @@ Der Index ist eine **transparente Heuristik**, also eine Summe nachvollziehbarer
 
 Farben: Grün < 25 · Gelb < 50 · Orange < 70 · Rot ≥ 70 · **Grau = unzureichende Datengrundlage**.
 
-**Datengrundlage (0–100 %)** = 40 % Check-ins der letzten 7 Tage + 30 % Tage mit Aktivitäten + 20 % Verlaufslänge (21 Tage) + 10 % Check-in in den letzten 30 h.
+**Datengrundlage (0–100 %)** = 30 % Check-ins der letzten 7 Tage + 25 % Tage mit Aktivitäten + 20 % Verlaufslänge (21 Tage) + 25 % Aktualität (letzter Check-in ≤ 30 h: voll, ≤ 48 h: halb). Ohne Check-in seit über 72 h gilt die Datengrundlage immer als **unzureichend** (grau).
 **Unsicherheit (±)** = 8 + (1 − Datengrundlage) · 30 + 4 je Prognosetag (max. 45).
 
-**Fehlende Daten** werden nicht als Symptomfreiheit gewertet. Fehlen Symptomdaten, erhält der Faktor 0 Punkte, wird als „Daten fehlen“ markiert, und die Datengrundlage (also die Unsicherheit) verschlechtert sich.
+**Fehlende Daten** werden nicht als Symptomfreiheit gewertet. Fehlen aktuelle Symptomdaten (24 bzw. 48 h), wird der letzte bekannte Wert der vergangenen 7 Tage vorsichtig fortgeschrieben (−15 % je Tag nach dem ersten Tag) und als „Daten fehlen“ markiert. Zugleich sinkt die Datengrundlage, und die Unsicherheit steigt. Wer im Crash nicht mehr einträgt, bekommt also keine Entwarnung, sondern eine graue Anzeige.
 
 Die App zeigt außerdem, welche Faktoren sich seit gestern um mindestens 1,5 Punkte verändert haben.
 
@@ -74,7 +75,7 @@ Die App zeigt außerdem, welche Faktoren sich seit gestern um mindestens 1,5 Pun
 
 Für die Zukunft simuliert die App weiter: geplante Termine + deine **übliche Alltagsbelastung** (85 % des Medians der erfassten Tagesbelastung der letzten 14 Tage, Start 25 BP; an Tagen mit großen Terminen etwas weniger). Symptomabweichungen klingen in der Prognose um 40 % pro Tag ab. Die Unsicherheit wächst mit jedem Tag.
 
-Der **Was-wäre-wenn-Simulator** rechnet dieselbe Simulation mit hinzugefügten oder entfernten Aktivitäten, Terminen oder Ruhetagen. Deine gespeicherten Daten werden dabei nicht verändert. Die **Regenerationsdauer** ist die Zahl der Tage, bis die geschätzte Morgenenergie wieder das Ausgangsniveau erreicht.
+Der **Was-wäre-wenn-Simulator** rechnet dieselbe Simulation mit hinzugefügten oder entfernten Aktivitäten, Terminen oder Ruhetagen. Deine gespeicherten Daten werden dabei nicht verändert. Die **Regenerationsdauer** ist die Zahl der Tage nach dem ersten veränderten Tag, bis die geschätzte Morgenenergie wieder höchstens 3 Punkte unter deinem unveränderten Plan liegt. Der Prognosezeitraum wird bei späten Terminen automatisch verlängert (bis 14 Tage), damit die Folgetage sichtbar sind.
 
 ## 6. Statistische Wahrscheinlichkeit
 
@@ -82,14 +83,14 @@ Erst ab **60 Tagen mit Check-ins und 3 dokumentierten Crashs** versucht die App,
 
 ## 7. Automatische Crash-Erkennung
 
-Ein Tag gilt als möglicher Crash-Tag, wenn mindestens eines davon zutrifft:
+Die Erkennung startet erst, wenn dein persönliches Normalniveau bekannt ist (mindestens 5 Tage mit Check-ins), sonst gäbe es Fehlalarme. Ein Tag gilt dann als möglicher Crash-Tag, wenn mindestens eines davon zutrifft:
 
 - Das Tagesmittel der Kernsymptome liegt bei ≥ max(5, Normalniveau + 2,5).
 - Ein einzelner Check-in liegt deutlich darüber.
 - Es gab eine Synkope.
 - Die eigene Belastbarkeit wurde mit ≤ 1 eingeschätzt.
 
-Aufeinanderfolgende Tage werden zu einer Episode zusammengefasst. Erkannte Crashs sind als „automatisch erkannt“ markiert und können bestätigt, angepasst oder verworfen werden. Verworfene werden nicht erneut vorgeschlagen. Die Einteilung folgt heuristischen Regeln:
+Aufeinanderfolgende Tage werden zu einer Episode zusammengefasst. Erkannte Crashs sind als „automatisch erkannt“ markiert und können bestätigt, angepasst oder verworfen werden. Verworfene werden nicht erneut vorgeschlagen. Unbestätigte Einträge, die nach geänderten Daten nicht mehr erkannt werden, verschwinden wieder. Wie bei der Einrichtung festgelegt, zählen automatisch erkannte Crashs in Auswertungen und Lernsystem mit, solange du sie nicht verwirfst. Die Einteilung folgt heuristischen Regeln:
 
 - **Möglich PEM**: hohe Belastung an den 1–2 Tagen davor, nicht am selben Tag.
 - **Mehrtägig**: ab 3 Tagen.

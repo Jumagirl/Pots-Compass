@@ -41,6 +41,8 @@ export function Settings() {
     try {
       const j = JSON.parse(await f.text()); const d: Data = j.data || j;
       if (!Array.isArray(d.checkins) || !Array.isArray(d.activities)) throw new Error('Keine POTS-Compass-Sicherung');
+      if (j.demo && !demo && !confirm('Achtung: Diese Datei ist ein Backup der DEMO mit fiktiven Daten. Wirklich in deine echten Daten einspielen?')) return;
+      if (!j.demo && demo && !confirm('Diese Datei enthält echte Daten, du bist aber im Demo-Modus. Trotzdem in die Demo einspielen?')) return;
       if (!confirm(`Backup vom ${j.exported ? new Date(j.exported).toLocaleString('de-DE') : 'unbekannt'} einspielen? Die aktuellen Daten${demo ? ' (Demo)' : ''} werden ersetzt.`)) return;
       for (const k of STORES) if (!Array.isArray((d as any)[k])) (d as any)[k] = k === 'types' ? DEFAULT_TYPES : [];
       await replace(d); toast('Backup wiederhergestellt');

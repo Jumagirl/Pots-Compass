@@ -34,8 +34,10 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
   const { data, save, remove, toast } = useStore();
   const [e, setE] = useState<CalEvent>({ ...ev0 });
   const set = (p: Partial<CalEvent>) => setE(x => ({ ...x, ...p }));
-  const [preview, setPreview] = useState<CalEvent | null>(null);
-  const imp = useImpact(preview);
+  const [showImpact, setShowImpact] = useState(false);
+  const deferred = React.useDeferredValue(e);
+  const imp = useImpact(showImpact ? deferred : null);
+  const past = e.start < dayStart(Date.now());
   const lp = eventLP(e, data.types);
   const segs = eventSegments(e, data.types);
   const lv = lpLevel(lp, data.settings.baseCapacity);
@@ -66,11 +68,13 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
         <Details summary="Zusammensetzung">
           {segs.map((sg, i) => <div key={i} className="row between small"><span>{sg.label.split(': ')[1]}</span><span>{fmtMin((sg.end - sg.start) / 60000)} · {round(sg.lp, 1)} BP</span></div>)}
         </Details>
-        <Btn small kind="soft" onClick={() => setPreview({ ...e })}>Auswirkung auf die Folgetage berechnen</Btn>
-        {imp && <ImpactView imp={imp} medical={e.medical} />}
+        {past ? <p className="muted small">Für vergangene Termine wird keine Prognose berechnet.</p> : !showImpact ? <Btn small kind="soft" onClick={() => setShowImpact(true)}>Auswirkung auf die Folgetage berechnen</Btn> : imp ? <ImpactView imp={imp} medical={e.medical} /> : <p className="muted small">Wird berechnet …</p>}
+        {showImpact && !past && <p className="muted tiny">Aktualisiert sich automatisch, wenn du Angaben änderst.</p>}
       </Card>
+      {!isNew && <p className="muted tiny">„Erledigt“: Die Termin-Schätzung zählt als Belastung. „Einzeln erfasst“: Du hast die Aktivitäten selbst eingetragen, der Termin zählt dann nicht zusätzlich.</p>}
       {!isNew && <div className="row gap wrap">
-        <Btn kind="soft" small onClick={async () => { await save('events', { ...e, status: 'erledigt' }); toast('Als erledigt markiert'); onDone(); }}>Erledigt</Btn>
+        <Btn kind="soft" small onClick={async () => { await save('events', { ...e, status: 'erledigt' }); toast('Erledigt – die geschätzte Belastung des Termins zählt'); onDone(); }}>Erledigt</Btn>
+        <Btn kind="ghost" small onClick={async () => { await save('events', { ...e, status: 'erfasst' }); toast('Termin zählt nicht doppelt – deine einzeln erfassten Aktivitäten gelten'); onDone(); }}>Einzeln erfasst</Btn>
         <Btn kind="ghost" small onClick={async () => { await save('events', { ...e, status: e.status === 'abgesagt' ? 'geplant' : 'abgesagt' }); onDone(); }}>{e.status === 'abgesagt' ? 'Wieder einplanen' : 'Abgesagt'}</Btn>
         <Btn kind="danger" small onClick={async () => { if (confirm('Termin löschen?')) { await remove('events', e.id); onDone(); } }}>Löschen</Btn>
       </div>}
@@ -98,13 +102,13 @@ export function Calendar() {
   const [edit, setEdit] = useState<CalEvent | null>(null);
   const evOf = (t: number) => data.events.filter(e => dayKey(e.start) === dayKey(t)).sort((a, b) => a.start - b.start);
   const riskOf = (t: number) => { const k = dayKey(t); const f = r.forecast.find(x => x.key === k); if (f) return f.risk; return r.retroRisk.get(k); };
-  const add = (t: number) => { let day = dayStart(t); if (day < dayStart(now) || (day === dayStart(now) && new Date(now).getHours() >= 18)) day = addDays(dayStart(now), 1); const s = day === dayStart(now) ? Math.ceil((now + 3600_000) / 1800_000) * 1800_000 : day + 10 * 3600_000; setEdit(newEvent('Arzttermin', s)); };
+  const add = (t: number) => { let day = dayStart(t); const h = new Date(now).getHours(); if (day < dayStart(now) || (day === dayStart(now) && h >= 18)) day = addDays(dayStart(now), 1); const s = day === dayStart(now) ? (h < 8 ? day + 10 * 3600_000 : Math.ceil((now + 3600_000) / 1800_000) * 1800_000) : day + 10 * 3600_000; setEdit(newEvent('Arzttermin', s)); };
   const Day = ({ t }: { t: number }) => {
     const rk = riskOf(t); const evs = evOf(t); const acts = data.activities.filter(a => dayKey(a.start) === dayKey(t)).sort((a, b) => a.start - b.start);
     const f = r.forecast.find(x => x.key === dayKey(t)); const d = r.dayMap.get(dayKey(t));
     return (
-      <Card title={`${wdLong(t)}, ${fmtDate(t)}`} right={rk ? <span className="pill" style={{ borderColor: COLORS[rk.color], color: COLORS[rk.color] }}>Risiko {rk.index}{rk.future ? ` ±${rk.uncertainty}` : ''}</span> : null}>
-        {d && <div className="muted small">{f ? 'Prognose' : 'Verlauf'}: Energie morgens {round(d.eMorning)} · Belastung {round(d.lp)} / {round(d.capacity)} BP</div>}
+      <Card title={`${wdLong(t)}, ${fmtDate(t)}`} right={rk && (f || d?.hasData) ? <span className="pill" style={{ borderColor: COLORS[rk.color], color: COLORS[rk.color] }}>Risiko {rk.color === 'grey' ? '–' : rk.index}{rk.future ? ` ±${rk.uncertainty}` : ''}</span> : null}>
+        {d && (f || d.hasData) ? <div className="muted small">{f ? 'Prognose' : 'Verlauf'}: Energie morgens {round(d.eMorning)} · Belastung {round(d.lp)} / {round(d.capacity)} BP</div> : t < dayStart(now) ? <div className="muted small">Für diesen Tag gibt es keine Einträge.</div> : null}
         {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}</div></div><span className="pill">{round(eventLP(e, data.types))} BP</span></button>)}
         {acts.length > 0 && <Details summary={`${acts.length} erfasste Aktivitäten`}>{acts.map(a => <div key={a.id} className="row between small"><span>{fmtTime(a.start)} {a.name}</span><span className="muted">{fmtMin(a.durationMin)}</span></div>)}</Details>}
         {!evs.length && !acts.length && <div className="muted small">Keine Einträge.</div>}
@@ -128,7 +132,7 @@ export function Calendar() {
         <div className="month">
           {['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => <div key={x} className="mh">{x}</div>)}
           {Array.from({ length: 42 }, (_, i) => addDays(gridStart, i)).map(t => {
-            const rk = riskOf(t); const evs = evOf(t).filter(eventCounts); const other = new Date(t).getMonth() !== first.getMonth();
+            const dd = r.dayMap.get(dayKey(t)); const rk = (dd?.hasData || t >= dayStart(now)) ? riskOf(t) : undefined; const evs = evOf(t).filter(eventCounts); const other = new Date(t).getMonth() !== first.getMonth();
             return <button key={t} className={`mcell ${other ? 'other' : ''} ${dayKey(t) === dayKey(now) ? 'today' : ''}`} onClick={() => { setSel(t); setView('tag'); }}>
               <span>{new Date(t).getDate()}</span>{rk && <i style={{ background: COLORS[rk.color] }} />}{evs.length > 0 && <em>{evs.length}</em>}
             </button>;
