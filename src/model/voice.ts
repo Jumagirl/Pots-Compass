@@ -342,16 +342,17 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const cm = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz').exec(T);
   // Crash: pro Teilsatz prüfen – Gegenwart („bin im Crash“, „immer noch“) zählt, auch wenn ein anderer Teil verneint oder vergangen ist
   const CR = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz');
-  let crashStart: number | undefined; let pastCrashTime: number | undefined;
+  let crashStart: number | undefined; let pastCrashTime: number | undefined; let crashPresent = false;
   for (const part of T.split(/[.,]| aber | und | sondern | doch /)) {
     const pt = ' ' + part.trim() + ' '; const m = CR.exec(pt); if (!m || m.index === undefined) continue;
     const pw = words(pt); const ci = wordIndex(pt, m.index);
     if (pw.slice(Math.max(0, ci - 3), ci).some(w => NEG.test(w)) || /angst vor|nicht crashen|vermeiden|hoffe/.test(pt) || OTHER.test(pt) || IRREAL.test(pt)) continue;
+    if (/(?<![a-zäöüß])(fast|beinahe|knapp|kurz davor|kurz vor)(?![a-zäöüß])/.test(pt)) continue; // „fast einen Crash“
     if (FUTURE.test(pt.slice(0, m.index)) && !/(bin|immer noch|noch im|gerade|jetzt)/.test(pt)) continue;
     const present = /(?<![a-zäöüß])(bin|crashe|immer noch|noch im|gerade|grad|jetzt|stecke)(?![a-zäöüß])/.test(pt);
     const over = /(vorbei|überstanden|vorüber|zu ende|gewesen|letzte|letzten|neulich|von letzter)/.test(pt);
     if (over && !present) continue;
-    if (present) { crashStart = crashStart ?? now; continue; }
+    if (present) { crashStart = crashStart ?? now; crashPresent = true; continue; }
     if (/(?<![a-zäöüß])(hatte|war|hab|habe)(?![a-zäöüß])/.test(pt)) {
       const sh = /vorgestern/.test(pt) ? -2 : /gestern/.test(pt) ? -1 : 0;
       if (sh === 0 && !/heute/.test(pt) && !timeOf(pt, now, 0)) { pastCrashTime = pastCrashTime ?? now; continue; }
@@ -359,15 +360,17 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
       pastCrashTime = Math.min(pastCrashTime ?? t, t); crashStart = crashStart ?? t; // „gestern hatte ich einen Crash“ → Beginn gestern
       continue;
     }
-    crashStart = crashStart ?? now;
+    crashStart = crashStart ?? now; crashPresent = true;
   }
   // „hatte gestern einen Crash und bin immer noch drin“ → Beginn gestern
   if (crashStart !== undefined && pastCrashTime !== undefined) crashStart = Math.min(crashStart, pastCrashTime);
   if (crashStart !== undefined) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
     const cStart = Math.min(now, crashStart);
-    crash = { id: uid(), start: cStart, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
-    lines.push(`Crash ab ${cStart < now - 30 * 60000 ? dayWord(cStart, now) + new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
+    // Vergangener Crash ohne „immer noch/bin …“: als beendet speichern (Ende heute 0 Uhr bzw. jetzt)
+    const cEnd = crashPresent ? undefined : (() => { const d = new Date(now); d.setHours(0, 0, 0, 0); return cStart < d.getTime() ? d.getTime() - 60000 : now; })();
+    crash = { id: uid(), start: cStart, end: cEnd, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
+    lines.push(`Crash ab ${cStart < now - 30 * 60000 ? dayWord(cStart, now) + new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'}${cEnd ? ' (vorbei)' : ''} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
   }
   return { activities, durStated, timeStated, checkin: ckUsed ? ck : undefined, crash, lines, warnings, understood: activities.length > 0 || ckUsed || !!crash };
 }
