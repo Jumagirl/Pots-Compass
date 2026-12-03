@@ -2,27 +2,31 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import type { ActivityEntry, ActivityType, Delayed, Position } from '../types';
 import { Btn, Card, Chips, Details, Empty, Num, Scale, Select, Sheet, Text, Toggle, COLORS } from '../ui/common';
-import { activitySegment, lpLevel, typeLoad } from '../model/load';
+import { entryCost, typeLoad, unconfirmed } from '../model/load';
+import { FOOD, FOOD_CAT } from '../catalog';
 import { fmtDT, fmtMin, fromLocalInput, round, toLocalInput, uid, dayKey, relDay, fmtTime } from '../util';
 
 const POS: Position[] = ['liegend', 'sitzend', 'stehend', 'wechselnd'];
 const DUR = [5, 10, 15, 30, 45, 60, 90, 120, 180];
 
-export function ActivityForm({ type, entry, onDone }: { type?: ActivityType; entry?: ActivityEntry; onDone: () => void }) {
-  const { data, save, remove, r, toast } = useStore();
+const costColor = (c: number) => (c < 4 ? 'green' : c < 9 ? 'yellow' : c < 15 ? 'orange' : 'red');
+export const costPill = (c: number) => <span className="pill" style={{ borderColor: COLORS[costColor(c)], color: COLORS[costColor(c)] }}>{c < 0.5 ? 'kaum Akku' : `−${Math.max(1, Math.round(c))} % Akku`}</span>;
+
+export function ActivityForm({ type, entry, onDone, confirmOnSave }: { type?: ActivityType; entry?: ActivityEntry; onDone: () => void; confirmOnSave?: boolean }) {
+  const { data, save, remove, toast } = useStore();
   const t = type || data.types.find(x => x.id === entry?.typeId);
   const [e, setE] = useState<ActivityEntry>(() => entry ? { ...entry } : {
     id: uid(), typeId: t!.id, name: t!.name, start: Date.now() - (t!.defaultMin) * 60000, durationMin: t!.defaultMin, position: t!.position,
   });
   const [more, setMore] = useState(!data.settings.simple && !!entry);
   const set = (p: Partial<ActivityEntry>) => setE(x => ({ ...x, ...p }));
-  const seg = activitySegment(e, t);
-  const lv = lpLevel(seg.lp, r.current.capacityToday);
+  const cost = entryCost(e, data.types, data.settings.triggerWeights);
   const dims = { ...(t?.dims || { phys: 3, ortho: 3, cog: 3, emo: 1 }), ...(e.dims || {}) };
   return (
-    <form onSubmit={async ev => { ev.preventDefault(); await save('activities', e); toast(`„${e.name}“ gespeichert`); onDone(); }}>
-      <div className="row between"><div><b>{e.name}</b><div className="muted tiny">Belastung {round(e.load ?? typeLoad(t), 1)}/10 · {t?.category}</div></div>
-        <span className="pill" style={{ borderColor: COLORS[lv.color], color: COLORS[lv.color] }}>{round(seg.lp, 1)} BP · {lv.label}</span></div>
+    <form onSubmit={async ev => { ev.preventDefault(); const done = e.start + e.durationMin * 60000 <= Date.now(); await save('activities', { ...e, ...(e.planned && done && (confirmOnSave || entry?.planned) ? { confirmed: true } : {}) }); toast(`„${e.name}“ gespeichert`); onDone(); }}>
+      <div className="row between"><div><b>{e.name}</b><div className="muted tiny">Belastung {round(e.load ?? typeLoad(t), 1)}/10 · {t?.category}{e.planned ? ' · geplant' : ''}</div></div>
+        {costPill(cost)}</div>
+      {t?.category === FOOD_CAT && (e.amountL !== undefined || t.tags?.includes('getraenk')) && <Num label="Menge" unit="Liter" step={0.05} value={e.amountL} onChange={v => set({ amountL: v })} />}
       <div className="label">Dauer</div>
       <Chips options={DUR} value={e.durationMin} onChange={v => v && set({ durationMin: v })} labels={Object.fromEntries(DUR.map(d => [d, fmtMin(d)]))} />
       <div className="label">Körperposition</div>
@@ -61,7 +65,8 @@ export function ActivityForm({ type, entry, onDone }: { type?: ActivityType; ent
 export function QuickActivities({ onPick }: { onPick: (t: ActivityType) => void }) {
   const { data } = useStore();
   const favs = data.types.filter(t => t.favorite);
-  return <div className="quick">{favs.map(t => <button key={t.id} onClick={() => onPick(t)}><b>{t.name}</b><span>{round(typeLoad(t), 1)}</span></button>)}</div>;
+  const c = (t: ActivityType) => Math.round(entryCost({ id: 'x', typeId: t.id, name: t.name, start: 0, durationMin: t.defaultMin, position: t.position }, data.types, data.settings.triggerWeights));
+  return <div className="quick">{favs.map(t => <button key={t.id} onClick={() => onPick(t)}><b>{t.name}</b><span>{c(t) < 1 ? 'kaum' : `−${c(t)} %`}</span></button>)}</div>;
 }
 
 export function Activities() {
@@ -73,8 +78,8 @@ export function Activities() {
   const [newType, setNewType] = useState(false);
   const cats = [...new Set(data.types.map(t => t.category))];
   const list = data.types.filter(t => (!cat || t.category === cat) && t.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.load - b.load);
-  const recent = useMemo(() => [...data.activities].sort((a, b) => b.start - a.start).slice(0, 40), [data.activities]);
-  const segOf = (a: ActivityEntry) => activitySegment(a, data.types.find(t => t.id === a.typeId));
+  const upcoming = useMemo(() => data.activities.filter(a => a.start > now).sort((a, b) => a.start - b.start), [data.activities, now]);
+  const recent = useMemo(() => data.activities.filter(a => a.start <= now).sort((a, b) => b.start - a.start).slice(0, 40), [data.activities, now]);
   let lastDay = '';
   return (
     <div className="page">
@@ -88,18 +93,21 @@ export function Activities() {
           {list.map(t => (
             <div key={t.id} className="cat-item">
               <button className="star" aria-label={t.favorite ? 'Favorit entfernen' : 'Als Favorit markieren'} onClick={() => save('types', { ...t, favorite: !t.favorite })}>{t.favorite ? '★' : '☆'}</button>
-              <button className="cat-main" onClick={() => setPick(t)}><span>{t.name}</span><span className="muted tiny">{t.position} · Belastung {round(typeLoad(t), 1)}{t.learnedOffset ? ` (Start ${t.load})` : ''}</span></button>
+              <button className="cat-main" onClick={() => setPick(t)}><span>{t.name}</span><span className="muted tiny">{t.category === FOOD_CAT ? (FOOD.find(f => f.id === t.id)?.effect ?? 'Essen & Trinken') : `${t.position} · Belastung ${round(typeLoad(t), 1)}${t.learnedOffset ? ` (Start ${t.load})` : ''}`}</span></button>
             </div>
           ))}
         </div>
         <p className="muted tiny">Alle Belastungswerte sind editierbare Startschätzungen, keine medizinisch validierten Werte. Bearbeiten unter Einstellungen → Aktivitätskatalog.</p>
       </Card>
+      {upcoming.length > 0 && <Card title="Geplant">
+        {upcoming.map(a => <button key={a.id} className="row between item btn-row" onClick={() => setEdit(a)}><div><b>{a.name}</b><div className="muted tiny">{relDay(a.start, now)} {fmtTime(a.start)} · {fmtMin(a.durationMin)}</div></div>{costPill(entryCost(a, data.types, data.settings.triggerWeights))}</button>)}
+      </Card>}
       <Card title="Zuletzt erfasst">
         {!recent.length && <Empty>Noch keine Aktivitäten. Tippe oben auf einen Favoriten.</Empty>}
         {recent.map(a => {
           const k = dayKey(a.start); const head = k !== lastDay ? (lastDay = k, <div key={'h' + k} className="day-h">{relDay(a.start, now)}</div>) : null;
-          const sg = segOf(a); const lv = lpLevel(sg.lp, data.settings.baseCapacity);
-          return <React.Fragment key={a.id}>{head}<button className="row between item btn-row" onClick={() => setEdit(a)}><div><b>{a.name}</b><div className="muted tiny">{fmtTime(a.start)} · {fmtMin(a.durationMin)} · {a.position}</div></div><span className="pill" style={{ borderColor: COLORS[lv.color], color: COLORS[lv.color] }}>{round(sg.lp, 1)} BP</span></button></React.Fragment>;
+          const c = entryCost(a, data.types, data.settings.triggerWeights);
+          return <React.Fragment key={a.id}>{head}<button className="row between item btn-row" onClick={() => setEdit(a)}><div><b>{a.name}</b><div className="muted tiny">{fmtTime(a.start)} · {a.amountL ? `${String(a.amountL).replace('.', ',')} l` : fmtMin(a.durationMin)}{a.count && a.count > 1 ? ` · ${a.count}×` : ''} · {a.planned ? (unconfirmed(a, now) ? 'geplant, nicht bestätigt' : a.start > now ? 'geplant' : a.confirmed ? 'geplant · gemacht' : 'geplant') : a.position}</div></div>{costPill(c)}</button></React.Fragment>;
         })}
       </Card>
       <Sheet open={!!pick} onClose={() => setPick(null)} title="Aktivität erfassen">{pick && <ActivityForm type={pick} onDone={() => setPick(null)} />}</Sheet>

@@ -66,7 +66,23 @@ const SYM: [string, RegExp][] = [
 ];
 
 // ---------- Aktivitäten (spezifisch vor allgemein) ----------
+const FOOD_IDS = new Set(['fastfood', 'mahlzeit-gross', 'mahlzeit-klein', 'snack-salzig', 'snack-suess']);
+const FOOD_ANY = new Set([...FOOD_IDS, 'kaffee', 'energy', 'alkohol', 'elektrolyte', 'wasser']);
+const FOOD_NOT_CONSUMED = /(?<![a-zäöüß])(gebacken|backen|gemacht|gekocht|kochen|koche|zubereitet|gekauft|eingekauft|bestellt für|mitgebracht|verschenkt|gerochen|gesehen)(?![a-zäöüß])/;
+const CONSUMED = /(?<![a-zäöüß])(gegessen|esse|essen|gefuttert|getrunken|trinke|trank|genascht|probiert)(?![a-zäöüß])/;
+const SMALL_FOOD = 'müsli|joghurt|obst|suppe|salat|brot|brötchen|toast|banane|apfel|cracker';
 const ACT: [string, RegExp][] = [
+  // Essen & Trinken (vor dem allgemeinen „Essen“)
+  ['fastfood', W('mc ?donald\\w*|mäcces|mäckes|burger\\w*|pommes|pizza\\w*|döner\\w*|dürüm|fast ?food|currywurst|nuggets|kfc|lieferando')],
+  ['mahlzeit-gross', W('(große|großes|grosse|grosses|riesige|riesiges|riesen|schwere|schweres|fettige|fettiges|üppige|üppiges) (portion|mahlzeit|essen|teller|mittagessen|abendessen|frühstück)|viel gegessen|zu viel gegessen|überfressen|vollgefressen|pappsatt|lasagne|schnitzel|raclette|buffet|schweinebraten')],
+  ['mahlzeit-klein', W(`kleine (portion|mahlzeit)|kleinigkeit gegessen|(${SMALL_FOOD}) (\\S+ )?gegessen|gegessen (\\S+ ){0,2}(${SMALL_FOOD})(?![a-zäöüß])`)],
+  ['snack-salzig', W('chips|brezel\\w*|salzstange\\w*|salzig\\w*|erdnüsse|nüsse|oliven|salzgurke\\w*|gewürzgurke\\w*|salzcracker')],
+  ['snack-suess', W('schoki|schokolade\\w*|süßigkeit\\w*|süßes|kuchen|kekse|keks|gummibärchen|donut\\w*|eis gegessen|ein eis|nutella')],
+  ['energy', W('energy( ?drinks?)?|red ?bull|monster energy')],
+  ['kaffee', W('kaffee|cappuccino|latte|espresso|cola(?![a-zäöüß])|coke|mate|schwarztee|grüntee')],
+  ['alkohol', W('bier|wein(?![a-zäöüß])|weinchen|sekt|alkohol\\w*|cocktail\\w*|schnaps|aperol|radler|glühwein')],
+  ['elektrolyte', W('elektrolyt\\w*|iso ?drink\\w*|isotonisch\\w*|salztablette\\w*|rehydrat\\w*')],
+  ['wasser', W('leitungswasser|mineralwasser|wasser|(?<![a-zäöüß])tee(?![a-zäöüß])|sprudel|schorle')],
   ['duschen-haare', W('haare gewaschen|haare waschen|haarwäsche|dusch\\w* (mit|und) haar\\w*')],
   ['duschen-warm', W('dusch\\w*|geduscht')],
   ['zaehne-sitz', W('zähne( \\S+)? im sitzen|im sitzen zähne')],
@@ -106,7 +122,27 @@ const PASTDAY = /(?<![a-zäöüß])(vorgestern|gestern)(?![a-zäöüß])/;
 const LONGAGO = /(?<![a-zäöüß])((letzte|letzten|vorige|vorigen|vergangene|vergangenen) (woche|wochen|monat|tage)|vor (\S+) (tagen|wochen|monaten)|neulich|letztens)(?![a-zäöüß])/;
 const TOMORROW = /(?<!heute |am |gestern |vorgestern )(?<![a-zäöüß])morgen(?![a-zäöüß])/;
 const PAST = /(?<![a-zäöüß])(hab|habe|hatte|war|bin|gerade|grad|vorhin|eben)(?![a-zäöüß])/;
-const NEG_CHUNK = /(?<![a-zäöüß])(nicht|kein|keine|keinen|nie|weder|ausgefallen|abgesagt|verschoben|ausgelassen|ausfallen|verzichtet|geschwänzt)(?![a-zäöüß])/;
+const NEG_CHUNK = /(?<![a-zäöüß])(nicht|kein|keine|keinen|nie|weder|ausgefallen|abgesagt|verschoben|ausgelassen|ausfallen|verzichtet|geschwänzt|vergessen)(?![a-zäöüß])/;
+const DRINK_VERB = /(?<![a-zäöüß])(getrunken|trinke|trink|trinken|trank|glas|gläser|flasche|flaschen|tasse|tassen|becher|dose|dosen|liter|l)(?![a-zäöüß])/;
+const DRINK_DEFAULT: Record<string, number> = { wasser: 0.25, elektrolyte: 0.5, kaffee: 0.25, energy: 0.25, alkohol: 0.33 };
+/** Menge vor einem Getränk: „zwei Kaffee“, „eine Flasche Wasser“, „drei Gläser“, „1.5 liter wasser“ */
+function drinkAmount(cl: string, idx: number, id: string): { count: number; liters: number } {
+  const before = words(cl.slice(0, idx)).slice(-3);
+  let count = 1; let unit: number | undefined;
+  for (let i = 0; i < before.length; i++) {
+    const w = before[i]; const n = toNum(w) ?? (ARTICLE.test(w) ? 1 : undefined);
+    if (n !== undefined && n > 0 && n <= 12) count = n;
+    if (/^(glas|gläser|tasse|tassen|becher)$/.test(w)) unit = 0.25;
+    else if (/^(flasche|flaschen)$/.test(w)) unit = 0.5;
+    else if (/^(dose|dosen)$/.test(w)) unit = 0.33;
+    else if (/^(liter|l)$/.test(w)) unit = 1;
+  }
+  // „Wasser, zwei Liter“ – Literangabe direkt danach
+  const after = words(cl.slice(idx)).slice(1, 4);
+  for (let i = 0; i < after.length - 1; i++) { const n = toNum(after[i]) ?? (ARTICLE.test(after[i]) ? 1 : undefined); if (n !== undefined && n > 0 && n <= 6 && /^(liter|l)$/.test(after[i + 1])) return { count: 1, liters: n }; }
+  const liters = Math.round(count * (unit ?? DRINK_DEFAULT[id] ?? 0.25) * 100) / 100;
+  return { count: unit === 1 ? 1 : count, liters };
+}
 
 /** Ist das Wort an Position i verneint? (bis 3 Wörter davor, oder „… nicht“ danach im selben Teilsatz) */
 const STOP = /^(nur|aber|und|sondern|dafür|doch|dann|jedoch)$/;
@@ -171,7 +207,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const WS = words(T);
   // ---------- Aktivitäten ----------
   // Abschnitte (Satzzeichen, „aber“, „sondern“) teilen sich eine Verneinung; Teilsätze (und, dann …) haben eigene Zeitangaben
-  const chunks = T.split(/[.,]| aber | sondern | doch | deshalb | daher | darum | weil | deswegen | sodass | also | nur /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
+  const chunks = T.split(/,|(?<!\d)\.|\.(?!\d)| aber | sondern | doch | deshalb | daher | darum | weil | deswegen | sodass | also | nur /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
   const activities: ActivityEntry[] = []; const durStated: boolean[] = []; const timeStated: boolean[] = [];
   const seen = new Set<string>();
   // Kontext läuft über den ganzen Text: „gestern …“ gilt, bis „heute/jetzt“ kommt; „meine Mutter hat …“ gilt, bis wieder „ich …“ kommt
@@ -180,7 +216,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
     if (NEG_CHUNK.test(chunk) && !/nicht (so|mehr|ganz)/.test(chunk)) continue; // „heute nicht geduscht“, „weder … noch …“
     if (IRREAL.test(chunk)) continue; // Wunsch/Möglichkeit
     if (MAYBE.test(chunk) && !PAST.test(chunk)) continue; // „vielleicht gehe ich später noch einkaufen“
-    let cursor = 0; let futureCarry = false;
+    let cursor = 0; let futureCarry = false; let chunkFood = false;
     const clauses = chunk.split(/ und dann | dann | danach | außerdem | und | später | anschließend | (?=(?:heute|gestern|vorgestern|jetzt) )/).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
     for (const cl of clauses) {
       if (/(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(cl)) dayCtx = -2;
@@ -208,9 +244,17 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
         if (/(?<![a-zäöüß])(statt|anstatt|ohne|ohne zu)( \S+)?\s*$/.test(cl.slice(Math.max(0, a - 18), a))) { taken.push([a, b]); continue; } // „statt einkaufen“, „ohne zu duschen“
         if (taken.some(([x, y]) => a < y && b > x)) continue;
         if (found.some(f => f.id.startsWith('duschen') && id.startsWith('duschen'))) continue;
+        if (id === 'wasser' && !DRINK_VERB.test(cl)) continue; // „Wasser gekocht“ ist kein Trinken
+        if (FOOD_ANY.has(id) && FOOD_NOT_CONSUMED.test(chunk) && !CONSUMED.test(chunk)) { taken.push([a, b]); continue; } // gebacken/gekocht/gekauft ≠ gegessen
+        if (FOOD_ANY.has(id) && /(lust|appetit|hunger|bock|heißhunger) auf/.test(chunk)) { taken.push([a, b]); continue; } // nur Lust darauf
+        if (id === 'essen' && chunkFood) { taken.push([a, b]); continue; } // „Pizza gemacht und gegessen“ nur einmal
+        if (id === 'kochen' && /(kaffee|tee|wasser) (ge)?kocht|(kaffee|tee|wasser) (\S+ )?(gemacht|aufgesetzt)/.test(cl) && !/(essen|mittag|abendbrot|nudeln|suppe)/.test(cl)) { taken.push([a, b]); continue; }
+        if ((id === 'essen' || FOOD_IDS.has(id)) && /(nichts|kaum|wenig|nicht viel)( \S+)? gegessen/.test(cl)) { taken.push([a, b]); continue; }
+        if (id === 'essen' && found.some(f => FOOD_IDS.has(f.id))) { taken.push([a, b]); continue; } // „Pizza gegessen“ nur einmal
         found.push({ id, idx: a }); taken.push([a, b]);
       }
       found.sort((x, y) => x.idx - y.idx);
+      if (found.some(f => FOOD_IDS.has(f.id))) chunkFood = true;
       // Dauer: bei mehreren Aktivitäten im Teilsatz gehört sie zur nächstgelegenen (bevorzugt der folgenden: „20 Minuten hingelegt“)
       const durAll = durationOf(cl);
       const dm = /(\S+ (stunden|stunde|std|minuten|minute|min)(?![a-zäöüß])|(dreiviertel|halbe|viertel) ?stunde)/.exec(cl);
@@ -232,16 +276,18 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
         const key = f.id + '|' + Math.round(start / 600000);
         if (seen.has(key)) return; seen.add(key);
         const e: ActivityEntry = { id: uid(), typeId: f.id, name: t.name, start, durationMin: dur, position, note: `Gesprochen: „${text.trim()}“` };
+        if (f.id in DRINK_DEFAULT) { const am = drinkAmount(cl, f.idx, f.id); e.count = am.count; if (f.id !== 'alkohol') e.amountL = am.liters; }
         const temp = cl.match(/(\d{2}) ?grad/); if (temp) e.tempC = Number(temp[1]);
         if (found.length === 1) { const heavy = /(sehr|total|mega|richtig) anstrengend/.test(cl) ? 9 : /anstrengend/.test(cl) ? 7 : /(locker|entspannt|easy)/.test(cl) && f.id !== 'gaming-entspannt' ? 3 : undefined; if (heavy !== undefined) e.energyCost = heavy; }
         activities.push(e); durStated.push(durSaid !== undefined); timeStated.push(at !== undefined);
+        if (t.category === 'Essen & Trinken') { lines.push(`${f.id in DRINK_DEFAULT ? 'Getränk' : 'Essen'}: ${t.name}${e.count && e.count > 1 ? ` · ${e.count}×` : ''}${e.amountL ? ` · ${String(e.amountL).replace('.', ',')} l` : ''}${at ? ` · ${dayWord(start, now)}${new Date(start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}`); return; }
         lines.push(`Aktivität: ${t.name} · ${dur} min · ${position}${at ? ` · ${dayWord(start, now)}${new Date(start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}`);
       });
     }
   }
   // ---------- Check-in ----------
   // Wortbereiche, die andere Personen oder zurückliegende Tage betreffen, zählen nicht für Symptome/Synkopen/Warnzeichen
-  const masked = new Set<number>(); { let off = 0; for (const part of T.split(/([.,]| aber | und | sondern | deshalb | weil | daher | darum )/)) { const n = words(part).length; if (part.trim() && (OTHER.test(' ' + part + ' ') || LONGAGO.test(part) || PASTDAY.test(part))) for (let k = off; k < off + n; k++) masked.add(k); off += n; } }
+  const masked = new Set<number>(); { let off = 0; for (const part of T.split(/(,|(?<!\d)\.|\.(?!\d)| aber | und | sondern | deshalb | weil | daher | darum )/)) { const n = words(part).length; if (part.trim() && (OTHER.test(' ' + part + ' ') || LONGAGO.test(part) || PASTDAY.test(part))) for (let k = off; k < off + n; k++) masked.add(k); off += n; } }
   const ck: CheckIn = { id: uid(), ts: now, kind: new Date(now).getHours() < 13 ? 'morgen' : 'abend', symptoms: {}, triggers: [], warnings: [], note: `Gesprochen: „${text.trim()}“` };
   let ckUsed = false;
   const hits: { key: string; pos: number; len: number }[] = [];
@@ -301,7 +347,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   if (/((wenig|kaum|nichts|nicht viel|nicht genug) gegessen|nichts essen können)/.test(T)) { ck.food = 'wenig'; ckUsed = true; }
   else if (/(genug|ausreichend|normal) gegessen/.test(T)) { ck.food = 'ausreichend'; ckUsed = true; }
   const el = /elektrolyt\w*/.exec(T);
-  if (el) { const p2 = wordIndex(T, el.index); ck.electrolytes = !(negatedAt(WS, p2, 4) || /vergessen|ausgelassen/.test(T)); ckUsed = true; }
+  if (el && !IRREAL.test(T) && !/(?<![a-zäöüß])(muss|müsste|sollte|will|werde|möchte)(?![a-zäöüß])/.test(T)) { const p2 = wordIndex(T, el.index); ck.electrolytes = !(negatedAt(WS, p2, 4) || /vergessen|ausgelassen/.test(T)); ckUsed = true; }
   const per = W('periode|meine tage|menstruation').exec(T);
   if (per && per.index !== undefined) { ck.period = !negatedAt(WS, wordIndex(T, per.index), 3) && !/(periode|tage|menstruation) (ist |sind )?(vorbei|zu ende|weg)|(periode|tage) (hat |haben )?aufgehört/.test(T); ckUsed = true; }
   // Trigger (nur unverneint)
@@ -312,6 +358,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
     if (masked.has(tp)) continue;
     if (k !== 'keinePausen' && WS.slice(Math.max(0, tp - 3), tp).some(w => NEG.test(w))) continue; // auch „nicht so heiß“
     if (k === 'schmerzen' && / in der brust/.test(T.slice(m.index, m.index + 25))) continue;
+    if (k === 'koffein' && ((FOOD_NOT_CONSUMED.test(T) && !CONSUMED.test(T)) || /(lust|appetit|bock) auf/.test(T) || IRREAL.test(T))) continue;
     ck.triggers.push(k); ckUsed = true;
   }
   // Warnzeichen (nur unverneint)
@@ -335,7 +382,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   if (symL.length) lines.push('Symptome: ' + symL.join(', '));
   const extra = [ck.sleepHours !== undefined ? `Schlaf ${ck.sleepHours} h` : '', ck.sleepQuality !== undefined ? `Schlafqualität ${ck.sleepQuality}` : '', ck.capacity !== undefined ? `Belastbarkeit ${ck.capacity}` : '',
     ck.presyncope !== undefined ? `Präsynkopen ${ck.presyncope}` : '', ck.syncope !== undefined ? `Synkopen ${ck.syncope}` : '', ck.hrRest ? `Puls ${ck.hrRest}` : '', ck.hrLying ? `Puls liegend ${ck.hrLying}` : '', ck.hrSitting ? `Puls sitzend ${ck.hrSitting}` : '', ck.hrStanding ? `Puls stehend ${ck.hrStanding}` : '',
-    ck.spo2 ? `SpO₂ ${ck.spo2} %` : '', ck.fluidsL !== undefined ? `${ck.fluidsL} l getrunken` : '', ck.food ? `gegessen: ${ck.food}` : '', ck.electrolytes !== undefined ? (ck.electrolytes ? 'Elektrolyte' : 'keine Elektrolyte') : '', ck.period !== undefined ? (ck.period ? 'Periode' : 'keine Periode') : '', ...ck.triggers.map(trigLabel)].filter(Boolean);
+    ck.spo2 ? `SpO₂ ${ck.spo2} %` : '', ck.fluidsL !== undefined ? `${String(ck.fluidsL).replace('.', ',')} l getrunken` : '', ck.food ? `gegessen: ${ck.food}` : '', ck.electrolytes !== undefined ? (ck.electrolytes ? 'Elektrolyte' : 'keine Elektrolyte') : '', ck.period !== undefined ? (ck.period ? 'Periode' : 'keine Periode') : '', ...ck.triggers.map(trigLabel)].filter(Boolean);
   if (extra.length) lines.push('Außerdem: ' + extra.join(', '));
   // ---------- Crash (nur unverneint, nicht in der Zukunft) ----------
   let crash: Crash | undefined;
@@ -343,7 +390,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   // Crash: pro Teilsatz prüfen – Gegenwart („bin im Crash“, „immer noch“) zählt, auch wenn ein anderer Teil verneint oder vergangen ist
   const CR = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz');
   let crashStart: number | undefined; let pastCrashTime: number | undefined; let crashPresent = false;
-  for (const part of T.split(/[.,]| aber | und | sondern | doch /)) {
+  for (const part of T.split(/,|(?<!\d)\.|\.(?!\d)| aber | und | sondern | doch /)) {
     const pt = ' ' + part.trim() + ' '; const m = CR.exec(pt); if (!m || m.index === undefined) continue;
     const pw = words(pt); const ci = wordIndex(pt, m.index);
     if (pw.slice(Math.max(0, ci - 3), ci).some(w => NEG.test(w)) || /angst vor|nicht crashen|vermeiden|hoffe/.test(pt) || OTHER.test(pt) || IRREAL.test(pt)) continue;

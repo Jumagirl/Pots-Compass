@@ -2,7 +2,7 @@
 import type { Data } from '../types';
 import type { EngineResult } from './engine';
 import type { Insights } from './learning';
-import { eventCounts, eventLP } from './load';
+import { costPct, eventCounts, eventLP, eventSegments } from './load';
 import { WARNINGS } from '../catalog';
 import { addDays, DAY, dayKey, dayStart, HOUR, isNum, relDay, round } from '../util';
 
@@ -18,7 +18,7 @@ export function recommendations(data: Data, r: EngineResult, ins?: Insights): Ad
   if (r.current.regen.color !== 'grey' && r.current.regen.label !== 'Weitgehend erholt') out.push({ level: 'hinweis', text: 'Du hast dich von der Belastung der letzten Tage möglicherweise noch nicht vollständig erholt.', why: r.current.regen.text });
   // Heute schon viel
   const usedPct = r.current.usedToday / Math.max(1, r.current.capacityToday);
-  if (usedPct > 0.85) out.push({ level: 'hinweis', text: `Heute hast du schon etwa ${round(usedPct * 100)} % deiner geschätzten Tagesbelastbarkeit genutzt.`, why: 'Weitere anstrengende Tätigkeiten könnten heute eher zu viel werden. Leichte Dinge bleiben gut möglich.' });
+  if (usedPct > 0.85) out.push({ level: 'hinweis', text: 'Dein Tagespensum ist heute schon fast ausgeschöpft.', why: 'Weitere anstrengende Tätigkeiten könnten heute eher zu viel werden. Leichte Dinge bleiben gut möglich.' });
   // Trigger-Zusammenhänge aus eigenen Daten
   if (ins) {
     const top = ins.triggerEffects.filter(t => t.delta >= 0.8 && t.n >= 3).slice(0, 2);
@@ -30,7 +30,7 @@ export function recommendations(data: Data, r: EngineResult, ins?: Insights): Ad
     const cap = r.forecast.find(f => f.key === dayKey(e.start))?.capacity ?? s.baseCapacity;
     if (lp / cap >= 0.3) {
       const tips = ['zusätzliche Erholungszeit am Vortag und danach', e.walkMin > 0 || e.standMin > 15 ? 'Sitzmöglichkeiten oder Hilfsmittel einplanen' : '', 'ausreichend trinken und ggf. Elektrolyte', e.travelMin > 30 ? 'Fahrdienst oder Begleitung überlegen' : '', e.waitMin > 20 ? 'beim Warten im Liegen oder mit hochgelegten Beinen ausruhen, falls möglich' : ''].filter(Boolean);
-      out.push({ level: e.medical ? 'info' : 'hinweis', text: `Für „${e.title}“ (${relDay(e.start, r.now)}) könnte ${e.medical ? 'Entlastung' : 'zusätzliche Erholungszeit'} sinnvoll sein.`, why: `Geschätzt ${round(lp)} BP (${round(lp / cap * 100)} % der Tagesbelastbarkeit). Ideen: ${tips.join(', ')}.` });
+      out.push({ level: e.medical ? 'info' : 'hinweis', text: `Für „${e.title}“ (${relDay(e.start, r.now)}) könnte ${e.medical ? 'Entlastung' : 'zusätzliche Erholungszeit'} sinnvoll sein.`, why: `Kostet voraussichtlich etwa ${round(costPct(eventSegments(e, data.types)))} % Akku. Ideen: ${tips.join(', ')}.` });
     }
   }
   // Termine zu dicht
@@ -88,6 +88,6 @@ export function safetyAlerts(data: Data, now: number): SafetyAlert[] {
   if (syn30 >= 2) { const id = 'syn:' + dayKey(now).slice(0, 7); if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: `In den letzten 30 Tagen hast du ${syn30} Ohnmachten dokumentiert. Wiederkehrende Ohnmachten sollten ärztlich abgeklärt werden und nicht automatisch POTS zugeschrieben werden.` }); }
   // deutliche Verschlechterung
   const crashLong = data.crashes.find(c => c.status !== 'verworfen' && !c.end && c.start < now - 7 * DAY);
-  if (crashLong) { const id = 'long:' + crashLong.id; if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: 'Ein Crash ist seit über einer Woche als „andauernd“ eingetragen. Falls er vorbei ist, trag bitte unter Symptome → Crashs das Ende ein. Hält die Verschlechterung wirklich so lange an, sprich bitte mit deiner Ärztin oder deinem Arzt – nicht jede Verschlechterung muss an POTS liegen.' }); }
+  if (crashLong) { const id = 'long:' + crashLong.id; if (!dismissed.has(id)) out.push({ id, level: 'abklaeren', text: 'Ein Crash ist seit über einer Woche als „andauernd“ eingetragen. Falls er vorbei ist, trag bitte unter Erfassen → Symptome & Crashs das Ende ein. Hält die Verschlechterung wirklich so lange an, sprich bitte mit deiner Ärztin oder deinem Arzt – nicht jede Verschlechterung muss an POTS liegen.' }); }
   return out;
 }

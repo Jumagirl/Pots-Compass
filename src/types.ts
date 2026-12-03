@@ -40,6 +40,10 @@ export interface ActivityEntry {
   delayed?: Delayed;
   eventId?: string;
   note?: string;
+  planned?: boolean; // im Voraus geplant (zählt für die Prognose)
+  confirmed?: boolean; // nach dem geplanten Zeitpunkt bestätigt („Gemacht? Ja“ oder angepasst)
+  amountL?: number; // Getränkemenge in Litern
+  count?: number; // Anzahl (z. B. 2 Kaffee)
 }
 
 export type CheckKind = 'morgen' | 'abend' | 'ausfuehrlich';
@@ -191,6 +195,7 @@ export interface Settings {
   gcalCalendars?: string[]; // ausgewählte Kalender-IDs (leer = alle eigenen)
   gcalLastSync?: number;
   gcalAllDay?: boolean; // ganztägige Termine übernehmen
+  name?: string; // Vorname für die Begrüßung
   backupDays: number;
   onboarded: boolean;
   dismissedWarnings: string[];

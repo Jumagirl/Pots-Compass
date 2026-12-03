@@ -1,14 +1,14 @@
 // Kernmodell: stündliche Simulation der geschätzten Energiereserve, Tageszusammenfassungen,
 // heuristischer Crash-Risikoindex und 7-Tage-Prognose. Alle Formeln sind in MODELL.md dokumentiert.
 import type { CheckIn, Data, Dims, DimKey } from '../types';
-import { activitySegment, eventCounts, eventSegments, Segment, sharesOf } from './load';
+import { activitySegments, DIM_W, eventCounts, eventSegments, K_DRAIN, Segment, sharesOf, unconfirmed } from './load';
 import { RISK_KEYS, RISK_LABELS, TRIGGERS, trigLabel } from '../catalog';
 import { addDays, clamp, DAY, dayKey, dayStart, HOUR, isNum, mean, median, round } from '../util';
 
 export const DIMS: DimKey[] = ['phys', 'ortho', 'cog', 'emo'];
 export const DIM_LABEL: Record<DimKey, string> = { phys: 'Körperlich', ortho: 'Orthostatisch', cog: 'Kognitiv', emo: 'Emotional' };
-const DIM_W: Dims = { phys: 0.3, ortho: 0.3, cog: 0.25, emo: 0.15 };
-const K_DRAIN = 3.2; // Belastungspunkte → Energieabzug je Dimension (bei gleichmäßiger Verteilung ≈ 0,8 je BP)
+// DIM_W und K_DRAIN (Belastungspunkte → Energieabzug je Dimension) stehen in load.ts
+export { DIM_W };
 const START_E = 65;
 const R_SLEEP = 4.5, R_BED = 1.5, R_IDLE = 0.6;
 
@@ -38,11 +38,11 @@ export interface EngineResult {
   start: number; now: number; hours: HourState[]; days: DaySummary[]; dayMap: Map<string, DaySummary>;
   current: { e: Dims; overall: number; capacityToday: number; usedToday: number; load: Record<string, number>; regen: { label: string; color: string; text: string } };
   risk: RiskResult; riskYesterday?: RiskResult; riskDelta: { label: string; diff: number }[];
-  forecast: ForecastDay[]; symBaseline: number; symBaselineKnown: boolean; routineLP: number;
+  forecast: ForecastDay[]; symBaseline: number; symBaselineKnown: boolean; routineLP: number; typicalMorning: number;
   retroRisk: Map<string, RiskResult>; segments: Segment[]; activeTriggers: string[];
 }
 
-export interface SimOptions { extraSegments?: Segment[]; removedEvents?: Set<string>; restDays?: Set<string>; horizon?: number; noRetro?: boolean }
+export interface SimOptions { extraSegments?: Segment[]; removedEvents?: Set<string>; removedActivities?: Set<string>; restDays?: Set<string>; horizon?: number; noRetro?: boolean }
 
 function emptyDims(v = 0): Dims { return { phys: v, ortho: v, cog: v, emo: v }; }
 
@@ -58,7 +58,9 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   const s = data.settings;
   const horizon = opt.horizon ?? 7;
   const today = dayStart(now);
-  const stamps = [...data.activities.map(a => a.start), ...data.checkins.map(c => c.ts), ...data.standtests.map(x => x.ts)];
+  // Geplante, noch nicht stattgefundene Aktivitäten zählen nicht als Verlaufsdaten
+  const realActs = data.activities.filter(a => a.start <= now && !unconfirmed(a, now));
+  const stamps = [...realActs.map(a => a.start), ...data.checkins.map(c => c.ts), ...data.standtests.map(x => x.ts)];
   const first = stamps.length ? Math.min(...stamps) : today - 7 * DAY;
   const start = stamps.length ? Math.max(today - 120 * DAY, dayStart(first) - DAY) : today - DAY;
   const end = addDays(today, horizon + 1);
@@ -69,7 +71,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   // ---------- Segmente ----------
   const typeMap = new Map(data.types.map(t => [t.id, t]));
   const segs: Segment[] = [];
-  for (const a of data.activities) if (a.start + a.durationMin * 60000 >= start && a.start < end) segs.push(activitySegment(a, typeMap.get(a.typeId)));
+  for (const a of data.activities) if (a.start + a.durationMin * 60000 >= start && a.start < end && !opt.removedActivities?.has(a.id)) segs.push(...activitySegments(a, typeMap.get(a.typeId), s.triggerWeights));
   for (const e of data.events) {
     if (!eventCounts(e) || opt.removedEvents?.has(e.id) || e.start < start || e.start >= end) continue;
     segs.push(...eventSegments(e, data.types));
@@ -85,7 +87,8 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   for (let d = 0; d <= horizon; d++) {
     const ds = addDays(today, d); const k = dayKey(ds);
     const rest = opt.restDays?.has(k);
-    const plannedThatDay = segs.filter(g => g.start >= Math.max(ds, now) && g.start < addDays(ds, 1) && g.source.startsWith('e:')).reduce((a, g) => a + g.lp, 0);
+    // Einzeln Geplantes (Termine, geplante Aktivitäten) ersetzt einen Teil des üblichen Alltags
+    const plannedThatDay = segs.filter(g => g.start >= Math.max(ds, now) && g.start < addDays(ds, 1) && (g.source.startsWith('e:') || g.source.startsWith('a:'))).reduce((a, g) => a + g.lp, 0);
     let amount = routineLP * (rest ? 0.4 : 1) - (d === 0 ? (loggedPerDay.get(k) || 0) : 0) - plannedThatDay * 0.3;
     const from = Math.max(ds + 9 * HOUR, d === 0 ? now : 0), to = ds + 21 * HOUR;
     if (to <= from) continue;
@@ -141,7 +144,8 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
       if (c.period && s.cycleTracking) set.add('periode');
       if ((isNum(c.sleepHours) && c.sleepHours < 6) || (isNum(c.sleepQuality) && c.sleepQuality <= 3)) set.add('schlafmangel');
     }
-    for (const x of tagsByDay.get(k) || []) if (['warmDuschen', 'stehen', 'sitzen', 'treppen', 'hitze'].includes(x)) set.add(x);
+    for (const x of tagsByDay.get(k) || []) if (['warmDuschen', 'stehen', 'sitzen', 'treppen', 'hitze', 'koffein', 'energy', 'alkohol', 'grosseMahlzeit', 'fastfood', 'zucker', 'salz', 'elektrolyte'].includes(x)) set.add(x);
+    if (set.has('elektrolyte')) set.delete('keineElektrolyte');
     if (medDays.some(m => m <= t + DAY && m > t - 7 * DAY)) set.add('medikation');
     return [...set];
   }
@@ -172,8 +176,13 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     if (hr === 0) {
       const trig = triggersOfDay(k, t); dayTrig.set(k, trig);
       recFactor = 1;
-      for (const x of trig) { const def = TRIGGERS.find(y => y.key === x); if (def?.recovery) recFactor *= 1 - 0.06 * (s.triggerWeights[x] ?? 1); }
-      recFactor = Math.max(0.4, recFactor);
+      let prot = 1;
+      for (const x of trig) {
+        const def = TRIGGERS.find(y => y.key === x);
+        if (def?.recovery) recFactor *= 1 - 0.06 * (s.triggerWeights[x] ?? def.w ?? 1);
+        if (def?.protective) prot *= 1 + 0.03 * clamp(s.triggerWeights[x] ?? 1, 0, 2.5); // entlastend, z. B. Salz/Elektrolyte
+      }
+      recFactor = clamp(recFactor * Math.min(prot, 1.08), 0.4, 1.08);
     }
     // Tageskapazität beim Aufwachen festlegen
     if (hr === s.sleepEnd || !dayCap.has(k)) {
@@ -270,8 +279,8 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
       fatigue: fat.length ? mean(fat) : undefined, capacityRated: caps.length ? mean(caps) : undefined,
       sleepHours: sl?.sleepHours, sleepQuality: slq?.sleepQuality,
       presync: cs.reduce((a, c) => a + (c.presyncope || 0), 0), sync: cs.reduce((a, c) => a + (c.syncope || 0), 0),
-      triggers: dayTrig.get(k) || [], checkins: cs.length, activities: data.activities.filter(a => dayKey(a.start) === k).length,
-      capacity: dayCap.get(k) || s.baseCapacity, future: ds > now, hasData: cs.length > 0 || data.activities.some(a => dayKey(a.start) === k), hrStandDelta: deltas.length ? Math.max(...deltas) : undefined,
+      triggers: dayTrig.get(k) || [], checkins: cs.length, activities: realActs.filter(a => dayKey(a.start) === k).length,
+      capacity: dayCap.get(k) || s.baseCapacity, future: ds > now, hasData: cs.length > 0 || realActs.some(a => dayKey(a.start) === k), hrStandDelta: deltas.length ? Math.max(...deltas) : undefined,
       spo2: spo.length ? Math.min(...spo) : undefined, period: cs.some(c => c.period),
       symptoms: Object.fromEntries(Object.entries(symAgg).map(([kk, v]) => [kk, mean(v)])),
     });
@@ -298,11 +307,12 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     };
     const l6 = lpWin(t, 6), l12 = lpWin(t, 12), l24 = lpWin(t, 24), l48 = lpWin(t, 48), l72 = lpWin(t, 72);
     const rA = Math.max(l6 / (0.45 * cap), l12 / (0.7 * cap));
-    add('akut', 10, (rA - 0.8) / 0.8, `${round(l12)} BP in 12 h`);
+    const x = (v: number) => `${String(round(v, 1)).replace('.', ',')}×`;
+    add('akut', 10, (rA - 0.8) / 0.8, `${x(l12 / cap)} deines verträglichen Tagespensums`);
     const r24 = l24 / cap;
-    add('last24', 18, (r24 - 0.8) / 0.7, `${round(l24)} BP in 24 h – ${round(r24 * 100)} % der geschätzten Tagesbelastbarkeit`);
+    add('last24', 18, (r24 - 0.8) / 0.7, `${x(r24)} deines verträglichen Tagespensums`);
     const r72 = Math.max(l48 / (2 * cap), l72 / (3 * cap));
-    add('last72', 15, (r72 - 0.8) / 0.6, `${round(l72)} BP in 72 h (${round(r72 * 100)} % von 3 Tagen)`);
+    add('last72', 15, (r72 - 0.8) / 0.6, `${x(r72)} des Verträglichen für 3 Tage`);
     let over = 0;
     for (let i = 0; i < 7; i++) {
       const dd = dayMap.get(dayKey(addDays(dayStart(t), -i))); if (!dd) continue;
@@ -311,7 +321,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
       if (lpD > dd.capacity * 1.05) over++;
     }
     add('ueberschreitung', 10, over >= 2 ? Math.min(over, 4) / 4 : over * 0.2, over ? `An ${over} der letzten 7 Tage über der geschätzten Grenze` : 'Keine Überschreitung in 7 Tagen');
-    add('energie', 15, (55 - hs.overall) / 40, `Geschätzte Energiereserve ${round(hs.overall)}`);
+    add('energie', 15, (55 - hs.overall) / 40, `Tagesakku ${round(hs.overall)} %`);
     // Symptome
     let symD: number | undefined; let symMissing = false; let symAge = 0;
     if (!future) {
@@ -353,13 +363,15 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     // Trigger
     const trig = new Set<string>([...(dayTrig.get(k) || []), ...(dayTrig.get(dayKey(t - DAY)) || [])]);
     if (over >= 2) trig.add('mehrereTage');
-    const ACT_TRIG = ['warmDuschen', 'stehen', 'sitzen', 'treppen'];
-    // Aktivitätsbezogene Trigger stecken schon in den Belastungspunkten → nur halb gewichtet
-    const tScore = [...trig].reduce((a, x) => a + (s.triggerWeights[x] ?? 1) * (ACT_TRIG.includes(x) ? 0.5 : 1), 0);
-    add('trigger', 12, (tScore - 1) / 4, trig.size ? `Aktiv: ${[...trig].map(trigLabel).join(', ')}` : 'Keine Trigger erfasst');
+    const ACT_TRIG = ['warmDuschen', 'stehen', 'sitzen', 'treppen', 'grosseMahlzeit'];
+    const PROT = new Set(TRIGGERS.filter(x => x.protective).map(x => x.key));
+    const neg = [...trig].filter(x => !PROT.has(x));
+    // Aktivitätsbezogene Trigger stecken schon in den Belastungspunkten → nur halb gewichtet; entlastende zählen nicht als Trigger
+    const tScore = neg.reduce((a, x) => a + (s.triggerWeights[x] ?? 1) * (ACT_TRIG.includes(x) ? 0.5 : 1), 0);
+    add('trigger', 12, (tScore - 1) / 4, neg.length ? neg.map(trigLabel).join(', ') : 'Keine Trigger erfasst');
     // Nachwirkungen
     let pend = 0; for (let i = hIdx(t); i < Math.min(deferred.length, hIdx(t) + 24); i++) pend += deferred[i];
-    add('nachwirkung', 8, pend / 20, pend > 0.5 ? `Geschätzte verzögerte Nachwirkung ≈ ${round(pend)} Energiepunkte in den nächsten 24 h` : 'Keine ausstehenden Nachwirkungen erwartet');
+    add('nachwirkung', 8, pend / 20, pend > 0.5 ? `Geschätzte verzögerte Nachwirkung ≈ ${round(pend)} % Akku in den nächsten 24 h` : 'Keine ausstehenden Nachwirkungen erwartet');
     // Verschlechterung trotz Ruhe
     add('trotzRuhe', 6, isNum(symD) && l48 < 0.6 * 2 * cap && symD >= 1.5 ? 1 : 0, isNum(symD) && l48 < 0.6 * 2 * cap && symD >= 1.5 ? 'Symptome erhöht, obwohl die Belastung niedrig war' : '—');
     // Belastbarkeit sinkt
@@ -378,7 +390,7 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
     const index = round(clamp(C.reduce((a, c) => a + c.points, 0), 0, 100));
     // Datenqualität
     const ck7 = data.checkins.filter(c => c.ts <= Math.min(t, now) && c.ts > Math.min(t, now) - 7 * DAY).length;
-    const actDays = new Set(data.activities.filter(a => a.start <= Math.min(t, now) && a.start > Math.min(t, now) - 7 * DAY).map(a => dayKey(a.start))).size;
+    const actDays = new Set(realActs.filter(a => a.start <= Math.min(t, now) && a.start > Math.min(t, now) - 7 * DAY).map(a => dayKey(a.start))).size;
     const hist = stamps.length ? (Math.min(t, now) - Math.min(...stamps)) / DAY : 0;
     const ref = Math.min(t, now);
     const lastCk = Math.max(0, ...data.checkins.filter(c => c.ts <= ref).map(c => c.ts));
@@ -422,15 +434,16 @@ export function run(data: Data, now: number, opt: SimOptions = {}): EngineResult
   let regen = { label: 'Weitgehend erholt', color: 'green', text: 'Keine Hinweise auf eine unvollständige Erholung.' };
   if (load.h72 / (3 * capToday) > 1.05) regen = { label: 'Belastung noch nicht ausgeglichen', color: 'orange', text: 'Die letzten drei Tage lagen zusammen über deiner geschätzten Belastbarkeit.' };
   else if (pend > 3) regen = { label: 'Nachwirkungen möglich', color: 'yellow', text: 'Eine frühere Belastung könnte sich zeitverzögert noch bemerkbar machen.' };
-  else if (todayD && todayD.eMorning < typical - 10) regen = { label: 'Unvollständige Regeneration', color: 'yellow', text: `Morgendliche Energie ${round(todayD.eMorning)} liegt unter deinem üblichen Wert (${round(typical)}).` };
+  else if (todayD && todayD.eMorning < typical - 10) regen = { label: 'Unvollständige Regeneration', color: 'yellow', text: `Dein Akku lag heute früh bei ${round(todayD.eMorning)} % – sonst meist etwa ${round(typical)} %.` };
   if (risk.quality < 0.3) regen = { label: 'Noch zu wenig Daten', color: 'grey', text: 'Für eine Einschätzung braucht es aktuelle Check-ins und erfasste Aktivitäten.' };
 
-  const activeTriggers = [...new Set([...(dayTrig.get(dayKey(now)) || []), ...(dayTrig.get(dayKey(now - DAY)) || [])])];
+  const PROT_ALL = new Set(TRIGGERS.filter(x => x.protective).map(x => x.key));
+  const activeTriggers = [...new Set([...(dayTrig.get(dayKey(now)) || []), ...(dayTrig.get(dayKey(now - DAY)) || [])])].filter(x => !PROT_ALL.has(x));
 
   return {
     start, now, hours, days, dayMap,
     current: { e: cur.e, overall: cur.overall, capacityToday: capToday, usedToday, load, regen },
-    risk, riskYesterday, riskDelta, forecast, symBaseline, symBaselineKnown, routineLP, retroRisk, segments: segs, activeTriggers,
+    risk, riskYesterday, riskDelta, forecast, symBaseline, symBaselineKnown, routineLP, typicalMorning: typical, retroRisk, segments: segs, activeTriggers,
   };
 }
 

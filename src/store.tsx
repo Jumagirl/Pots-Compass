@@ -58,7 +58,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       let changed = false;
       if (data.settings.autoCrash) {
         const { create, update, remove } = detectCrashes(data, r);
-        if (create.length || update.length) { await db.putMany('crashes', [...create, ...update]); changed = true; if (create.length) toast(`${create.length === 1 ? 'Möglicher Crash' : `${create.length} mögliche Crashs`} erkannt – bitte unter Symptome → Crashs prüfen`); }
+        if (create.length || update.length) { await db.putMany('crashes', [...create, ...update]); changed = true; if (create.length) toast(`${create.length === 1 ? 'Möglicher Crash' : `${create.length} mögliche Crashs`} erkannt – bitte unter Erfassen → Symptome & Crashs prüfen`); }
         for (const id of remove) { await db.del('crashes', id); changed = true; }
       }
       // Lernen höchstens einmal pro Tag, damit Anpassungen schrittweise und nachvollziehbar bleiben

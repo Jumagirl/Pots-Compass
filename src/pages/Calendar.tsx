@@ -3,7 +3,9 @@ import { useStore } from '../store';
 import type { CalEvent, EventKind } from '../types';
 import { Btn, Card, Chips, COLORS, Details, Empty, Num, Scale, Sheet, Tabs, Text, Toggle } from '../ui/common';
 import { EVENT_KINDS, EVENT_TEMPLATES } from '../catalog';
-import { eventCounts, eventLP, eventSegments, lpLevel } from '../model/load';
+import { costPct, eventCounts, eventSegments } from '../model/load';
+import { akkuColor, dayItems, eventEnd, pct } from '../model/plan';
+import { costPill } from './Activities';
 import { run, riskColor } from '../model/engine';
 import { GcalRefresh } from './GoogleCal';
 import { addDays, dayKey, dayStart, DAY, fmtMin, fmtTime, fromLocalInput, monthName, relDay, round, toLocalInput, uid, wd, wdLong, fmtDate } from '../util';
@@ -25,13 +27,12 @@ export function useImpact(ev: CalEvent | null) {
     const i = base.forecast.findIndex(f => f.key === dayKey(ev.start));
     if (i < 0) return null;
     const rows = base.forecast.slice(i, i + 4).map((f, j) => ({ key: f.key, t: f.t, eBase: f.eMorning, eWith: withE.forecast[i + j].eMorning, rBase: f.risk.index, rWith: withE.forecast[i + j].risk.index, unc: withE.forecast[i + j].risk.uncertainty, color: withE.forecast[i + j].risk.color }));
-    const day = withE.forecast[i];
-    const rest = day.capacity - day.lp;
-    return { rows, cap: day.capacity, dayLp: day.lp, rest, r: base };
+    const evening = withE.dayMap.get(dayKey(ev.start))?.eEvening ?? 0;
+    return { rows, evening, r: base };
   }, [ev, data, now, r]);
 }
 
-export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }) {
+export function EventForm({ ev0, onDone, doneOnSave }: { ev0: CalEvent; onDone: () => void; doneOnSave?: boolean }) {
   const { data, save, remove, toast } = useStore();
   const [e, setE] = useState<CalEvent>({ ...ev0 });
   const set = (p: Partial<CalEvent>) => setE(x => ({ ...x, ...p }));
@@ -39,12 +40,11 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
   const deferred = React.useDeferredValue(e);
   const imp = useImpact(showImpact ? deferred : null);
   const past = e.start < dayStart(Date.now());
-  const lp = eventLP(e, data.types);
   const segs = eventSegments(e, data.types);
-  const lv = lpLevel(lp, data.settings.baseCapacity);
+  const cost = costPct(segs);
   const isNew = !data.events.some(x => x.id === e.id);
   return (
-    <form onSubmit={async x => { x.preventDefault(); const changed = e.source === 'google' && ['durationMin', 'travelMin', 'walkMin', 'stairs', 'waitMin', 'sitMin', 'standMin', 'phys', 'cog', 'emo', 'breaksPossible', 'aftereffect', 'medical', 'kind', 'note'].some(k => (e as any)[k] !== (ev0 as any)[k]); await save('events', changed ? { ...e, edited: true } : e); toast('Termin gespeichert'); onDone(); }}>
+    <form onSubmit={async x => { x.preventDefault(); const changed = e.source === 'google' && ['durationMin', 'travelMin', 'walkMin', 'stairs', 'waitMin', 'sitMin', 'standMin', 'phys', 'cog', 'emo', 'breaksPossible', 'aftereffect', 'medical', 'kind', 'note'].some(k => (e as any)[k] !== (ev0 as any)[k]); const fin = doneOnSave && e.status === 'geplant' && eventEnd(e, data) <= Date.now() ? { status: 'erledigt' as const } : {}; await save('events', { ...(changed ? { ...e, edited: true } : e), ...fin }); toast('Termin gespeichert'); onDone(); }}>
       {e.source === 'google' && <div className="alert info small">Aus Google Kalender ({e.calName}). Zeit und Titel kommen von Google; deine Anpassungen der Belastung bleiben beim nächsten Abgleich erhalten.</div>}
       {isNew && <><div className="label">Art</div><Chips options={EVENT_KINDS} value={e.kind} onChange={(k: EventKind) => k && setE(x => ({ ...x, ...EVENT_TEMPLATES[k], kind: k, title: x.title === x.kind || !x.title ? k : x.title }))} /></>}
       <Text label="Titel" value={e.title} onChange={v => set({ title: v })} />
@@ -66,9 +66,9 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
       <Chips options={[0, 1, 2, 3]} value={e.aftereffect} onChange={v => set({ aftereffect: v ?? 0 })} labels={{ 0: 'keine', 1: 'leicht', 2: 'mittel', 3: 'stark' }} />
       <Toggle label="Medizinisch notwendig" value={e.medical} onChange={v => set({ medical: v })} hint="Wird nie zur Absage empfohlen – stattdessen gibt es Entlastungsideen." />
       <Text label="Notiz" value={e.note} onChange={v => set({ note: v })} area />
-      <Card className="inner" title="Geschätzte Belastung" right={<span className="pill" style={{ borderColor: COLORS[lv.color], color: COLORS[lv.color] }}>{round(lp)} BP · {lv.label}</span>}>
+      <Card className="inner" title="Geschätzter Akku-Verbrauch" right={costPill(cost)}>
         <Details summary="Zusammensetzung">
-          {segs.map((sg, i) => <div key={i} className="row between small"><span>{sg.label.split(': ')[1]}</span><span>{fmtMin((sg.end - sg.start) / 60000)} · {round(sg.lp, 1)} BP</span></div>)}
+          {segs.map((sg, i) => <div key={i} className="row between small"><span>{sg.label.split(': ')[1]}</span><span>{fmtMin((sg.end - sg.start) / 60000)} · −{round(costPct([sg]), 1)} %</span></div>)}
         </Details>
         {past ? <p className="muted small">Für vergangene Termine wird keine Prognose berechnet.</p> : !showImpact ? <Btn small kind="soft" onClick={() => setShowImpact(true)}>Auswirkung auf die Folgetage berechnen</Btn> : imp ? <ImpactView imp={imp} medical={e.medical} /> : <p className="muted small">Wird berechnet …</p>}
         {showImpact && !past && <p className="muted tiny">Aktualisiert sich automatisch, wenn du Angaben änderst.</p>}
@@ -88,16 +88,16 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
 function ImpactView({ imp, medical }: { imp: NonNullable<ReturnType<typeof useImpact>>; medical: boolean }) {
   return (
     <div className="impact">
-      <table className="tbl"><thead><tr><th>Tag</th><th>Energie morgens</th><th>Risikoindex</th></tr></thead>
-        <tbody>{imp.rows.map(x => <tr key={x.key}><td>{relDay(x.t)}</td><td>{round(x.eBase)} → <b>{round(x.eWith)}</b></td><td>{x.rBase} → <b style={{ color: COLORS[x.color] }}>{x.rWith}</b> <span className="muted tiny">±{x.unc}</span></td></tr>)}</tbody></table>
-      <p className="small">{imp.rest < 0 ? `Mit diesem Termin liegt der Tag etwa ${round(-imp.rest)} BP über deiner geschätzten Belastbarkeit. Weitere anstrengende Aktivitäten an diesem Tag wären voraussichtlich zu viel.` : `Am selben Tag blieben noch etwa ${round(imp.rest)} BP – ${imp.rest < 12 ? 'eher nur leichte Tätigkeiten (z. B. keine zusätzliche Dusche)' : 'Raum für leichte bis mittlere Tätigkeiten'}.`}</p>
-      {medical && imp.rest < 5 && <p className="small">Da der Termin medizinisch notwendig ist: Ruhetag davor und danach, Fahrdienst/Begleitung, Sitzmöglichkeiten, Trinken & Elektrolyte, Liegepause nach der Rückkehr.</p>}
+      <table className="tbl"><thead><tr><th>Tag</th><th>Akku morgens</th><th>Risikoindex</th></tr></thead>
+        <tbody>{imp.rows.map(x => <tr key={x.key}><td>{relDay(x.t)}</td><td>{pct(x.eBase)} → <b>{pct(x.eWith)}</b></td><td>{x.rBase} → <b style={{ color: COLORS[x.color] }}>{x.rWith}</b> <span className="muted tiny">±{x.unc}</span></td></tr>)}</tbody></table>
+      <p className="small">Mit diesem Termin bleiben am Abend voraussichtlich etwa <b style={{ color: COLORS[akkuColor(imp.evening)] }}>{pct(imp.evening)}</b> – {imp.evening < 15 ? 'weitere anstrengende Dinge an diesem Tag wären voraussichtlich zu viel.' : imp.evening < 30 ? 'eher nur noch leichte Tätigkeiten (z. B. keine zusätzliche Dusche).' : 'Raum für leichte bis mittlere Tätigkeiten.'}</p>
+      {medical && imp.evening < 25 && <p className="small">Da der Termin medizinisch notwendig ist: Ruhetag davor und danach, Fahrdienst/Begleitung, Sitzmöglichkeiten, Trinken & Elektrolyte, Liegepause nach der Rückkehr.</p>}
       <p className="muted tiny">Prognose mit Unsicherheit, keine Garantie.</p>
     </div>
   );
 }
 
-export function Calendar() {
+export function Calendar({ openDay }: { openDay: (k: string) => void }) {
   const { data, r, now } = useStore();
   const [view, setView] = useState<'tag' | 'woche' | 'monat'>('woche');
   const [sel, setSel] = useState(dayStart(now));
@@ -110,11 +110,11 @@ export function Calendar() {
     const f = r.forecast.find(x => x.key === dayKey(t)); const d = r.dayMap.get(dayKey(t));
     return (
       <Card title={`${wdLong(t)}, ${fmtDate(t)}`} right={rk && (f || d?.hasData) ? <span className="pill" style={{ borderColor: COLORS[rk.color], color: COLORS[rk.color] }}>Risiko {rk.color === 'grey' ? '–' : rk.index}{rk.future ? ` ±${rk.uncertainty}` : ''}</span> : null}>
-        {d && (f || d.hasData) ? <div className="muted small">{f ? 'Prognose' : 'Verlauf'}: Energie morgens {round(d.eMorning)} · Belastung {round(d.lp)} / {round(d.capacity)} BP</div> : t < dayStart(now) ? <div className="muted small">Für diesen Tag gibt es keine Einträge.</div> : null}
-        {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}{e.source === 'google' ? ' · Google' : ''}</div>{evs.some(o => o.id !== e.id && o.kind === e.kind && (o.source === 'google') !== (e.source === 'google') && Math.abs(o.start - e.start) <= 90 * 60000 && eventCounts(o) && eventCounts(e)) && <div className="tiny" style={{ color: 'var(--orange)' }}>⚠ evtl. doppelt mit einem Google-Termin – falls ja, einen davon auf „Abgesagt“ setzen</div>}</div><span className="pill">{round(eventLP(e, data.types))} BP</span></button>)}
-        {acts.length > 0 && <Details summary={`${acts.length} erfasste Aktivitäten`}>{acts.map(a => <div key={a.id} className="row between small"><span>{fmtTime(a.start)} {a.name}</span><span className="muted">{fmtMin(a.durationMin)}</span></div>)}</Details>}
+        {d && (f || d.hasData) ? <button className="row between akku-line" onClick={() => openDay(dayKey(t))}><span className="small">{f ? 'Prognose' : 'Verlauf'}: Akku {pct(d.eMorning)} → abends <b style={{ color: COLORS[akkuColor(d.eEvening, rk?.color === 'grey')] }}>{pct(d.eEvening)}</b></span><span className="link">Tagesansicht ›</span></button> : t < dayStart(now) ? <div className="muted small">Für diesen Tag gibt es keine Einträge.</div> : null}
+        {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}{e.source === 'google' ? ' · Google' : ''}</div>{evs.some(o => o.id !== e.id && o.kind === e.kind && (o.source === 'google') !== (e.source === 'google') && Math.abs(o.start - e.start) <= 90 * 60000 && eventCounts(o) && eventCounts(e)) && <div className="tiny" style={{ color: 'var(--orange)' }}>⚠ evtl. doppelt mit einem Google-Termin – falls ja, einen davon auf „Abgesagt“ setzen</div>}</div>{eventCounts(e) ? costPill(costPct(eventSegments(e, data.types))) : <span className="pill">{e.status === 'erfasst' ? 'einzeln erfasst' : 'zählt nicht'}</span>}</button>)}
+        {acts.length > 0 && <Details summary={`${acts.length} ${acts.length === 1 ? 'Aktivität' : 'Aktivitäten'}${acts.some(a => a.planned && a.start > now) ? ' (erfasst/geplant)' : ' erfasst'}`}>{dayItems(data, dayKey(t), now).filter(i => i.kind === 'a').map(i => <div key={i.id} className="row between small"><span>{fmtTime(i.t)} {i.title}{i.planned ? <span className="muted"> · {i.status}</span> : null}</span><span className="muted">−{Math.round(i.cost)} %</span></div>)}</Details>}
         {!evs.length && !acts.length && t >= dayStart(now) && <div className="muted small">Keine Termine.</div>}
-        {t >= dayStart(now) && <Btn small kind="soft" onClick={() => add(t)}>+ Termin</Btn>}
+        {t >= dayStart(now) && <div className="row gap"><Btn small kind="soft" onClick={() => add(t)}>+ Termin</Btn>{f && <Btn small kind="ghost" onClick={() => openDay(dayKey(t))}>Tagesakku & Ideen</Btn>}</div>}
       </Card>
     );
   };
@@ -141,7 +141,7 @@ export function Calendar() {
             </button>;
           })}
         </div>
-        <p className="muted tiny">Punkt = Risikoindex (Verlauf bzw. Prognose der nächsten 7 Tage). Zahl = Termine.</p>
+        <p className="muted tiny">Punkt = Crash-Risiko (Verlauf bzw. Prognose der nächsten 7 Tage). Zahl = Termine.</p>
       </Card>}
       {view === 'woche' && Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map(t => <Day key={t} t={t} />)}
       {view === 'tag' && <Day t={sel} />}

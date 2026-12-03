@@ -159,3 +159,61 @@ html.simple .quick button { min-height: 64px; }
 .voice h3 { font-size: 16px; }
 .gcal-refresh { background: var(--card); border-radius: 14px; padding: 8px 10px 8px 14px; gap: 8px; }
 .card .gcal-refresh { background: var(--card2); }
+/* ---- Umbau: Tagesakku-Dashboard ---- */
+.hello { padding: 2px 4px 0; } .hello h2 { font-size: 22px; }
+.akku-card { gap: 12px; }
+.akku-card h3 { font-size: 15px; }
+.risk-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; border: 1.5px solid; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.akku-row { display: flex; align-items: center; gap: 16px; }
+.akku-v { font-size: 30px; font-weight: 750; fill: var(--text); } .akku-u { font-size: 15px; font-weight: 500; fill: var(--muted); }
+.akku-txt { display: flex; flex-direction: column; gap: 3px; }
+.akku-big { font-size: 34px; font-weight: 750; line-height: 1.05; }
+.qbtns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.qbtns button { background: var(--card); border: 0; border-radius: 16px; padding: 12px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; box-shadow: var(--shadow); min-height: 76px; }
+.qi { width: 38px; height: 38px; border-radius: 12px; background: var(--accent2); display: grid; place-items: center; font-size: 18px; }
+.qi svg { width: 20px; height: 20px; }
+html.simple .qbtns button { min-height: 90px; font-size: 15px; }
+.wstrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.wcell { background: var(--card2); border: 0; border-radius: 14px; padding: 8px 2px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 104px; }
+.wcell.on { outline: 2px solid var(--accent); }
+.wcell b { font-size: 17px; }
+.wbar { width: 10px; flex: 1; min-height: 34px; background: var(--track); border-radius: 6px; position: relative; overflow: hidden; display: block; }
+.wbar > i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 6px; display: block; }
+.evdot.none { background: transparent; }
+.pitem { border-bottom: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.pitem:last-of-type { border-bottom: 0; }
+.pitem .row { align-items: flex-start; }
+.ptime { font-size: 13px; color: var(--muted); width: 48px; flex: none; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.pmain { flex: 1; background: none; border: 0; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pcost { font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--muted); padding-top: 2px; }
+.pitem.open { background: color-mix(in srgb, var(--yellow) 8%, transparent); border-radius: 12px; padding: 8px; margin: 2px -4px; }
+.gemacht { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 48px; font-size: 13.5px; }
+.gemacht button { border: 1.5px solid var(--line); background: var(--card2); border-radius: 999px; padding: 6px 14px; font-weight: 600; }
+.gemacht button:first-of-type { background: var(--accent); border-color: var(--accent); color: #0b1220; }
+[data-theme="light"] .gemacht button:first-of-type { color: #fff; }
+.full { flex-basis: 100%; }
+.chip.static { cursor: default; }
+.tone-gut { border-color: color-mix(in srgb, var(--green) 55%, var(--line)); }
+.tone-vorsicht { border-color: color-mix(in srgb, var(--orange) 55%, var(--line)); }
+.seg { display: flex; background: var(--card); border-radius: 14px; padding: 4px; gap: 4px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 10px; padding: 9px 4px; font-size: 13.5px; color: var(--muted); }
+.seg button.on { background: var(--accent2); color: var(--text); font-weight: 600; }
+.dayview { display: flex; flex-direction: column; gap: 12px; }
+.dayview h2 { font-size: 19px; }
+.mor-eve { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.mor-eve .arrow { font-size: 22px; color: var(--muted); padding-bottom: 6px; }
+.akku-track { height: 14px; background: var(--track); border-radius: 8px; position: relative; overflow: hidden; }
+.akku-track > b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+.akku-track > i { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--orange) 45%, transparent) 0 6px, transparent 6px 11px); }
+.warn-card { border: 1.5px solid color-mix(in srgb, var(--orange) 60%, transparent); }
+.explain p { margin: 0; font-size: 14px; }
+.foodgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fbtn { background: var(--card2); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; min-height: 64px; }
+.fbtn span { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.fbtn:active { transform: scale(.98); }
+.food .btn.small svg { width: 16px; height: 16px; margin-right: 4px; }
+.akku-line { width: 100%; background: var(--card2); border: 0; border-radius: 12px; padding: 8px 10px; text-align: left; }
+.advice[role="button"] { cursor: pointer; }
+nav.bottom button { max-width: 110px; } nav.bottom button span { font-size: 11px; }
+.toast { pointer-events: none; }
+.akku-none { width: 132px; height: 132px; flex: none; border-radius: 50%; border: 12px solid var(--track); display: grid; place-items: center; font-size: 34px; font-weight: 700; color: var(--muted); }

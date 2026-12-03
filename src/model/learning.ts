@@ -48,9 +48,11 @@ export function learn(data: Data, r: EngineResult): LearnResult {
     const without = past.filter(d => !d.triggers.includes(tr.key)).map(d => nextDayDelta(r, d.key, s.lagDays) as number);
     if (withT.length < 4 || without.length < 4) continue;
     const eff = mean(withT) - mean(without);
-    const target = clamp(1 + eff / 2, 0.3, 2.5);
-    const cur = tw[tr.key] ?? 1; const next = cur + 0.5 * (target - cur);
-    if (Math.abs(next - cur) >= 0.1) { adj.push(mk('trigger:' + tr.key, `Gewicht Trigger „${tr.label}“`, cur, next, `Folgetag-Symptome ${eff >= 0 ? '+' : ''}${round(eff, 1)} an ${withT.length} Tagen mit vs. ${without.length} ohne`)); tw[tr.key] = round(next, 2); twChanged = true; }
+    // entlastende Faktoren: weniger Folgetag-Symptome → stärkere Entlastung
+    // Koffein wirkt sehr unterschiedlich: darf bis 0 sinken (= bei dir kein Trigger)
+    const target = clamp(1 + (tr.protective ? -eff : eff) / 2, tr.key === 'koffein' ? 0 : 0.3, 2.5);
+    const cur = tw[tr.key] ?? tr.w ?? 1; const next = cur + 0.5 * (target - cur);
+    if (Math.abs(next - cur) >= 0.1) { adj.push(mk('trigger:' + tr.key, tr.protective ? `Entlastung „${tr.label}“` : `Gewicht Trigger „${tr.label}“`, cur, next, `Folgetag-Symptome ${eff >= 0 ? '+' : ''}${round(eff, 1)} an ${withT.length} Tagen mit vs. ${without.length} ohne`)); tw[tr.key] = round(next, 2); twChanged = true; }
   }
   if (twChanged) patch.triggerWeights = tw;
 
@@ -83,7 +85,7 @@ export function learn(data: Data, r: EngineResult): LearnResult {
       if (bad.length >= 3) target = Math.min(target, median(bad));
       target = clamp(target, 20, 150);
       const next = s.baseCapacity + 0.3 * (target - s.baseCapacity);
-      if (Math.abs(next - s.baseCapacity) >= 2) { adj.push(mk('capacity', 'Basis-Belastbarkeit (BP/Tag)', s.baseCapacity, next, `${good.length} gut vertragene Tage (75 %-Wert ${round(quantile(good, 0.75))} BP)${bad.length ? `, ${bad.length} Tage mit Verschlechterung danach` : ''}`)); patch.baseCapacity = round(next); }
+      if (Math.abs(next - s.baseCapacity) >= 2) { adj.push(mk('capacity', 'Basis-Belastbarkeit (interner Wert)', s.baseCapacity, next, `${good.length} gut vertragene Tage (75 %-Wert ${round(quantile(good, 0.75))} Punkte)${bad.length ? `, ${bad.length} Tage mit Verschlechterung danach` : ''}`)); patch.baseCapacity = round(next); }
     }
   }
 

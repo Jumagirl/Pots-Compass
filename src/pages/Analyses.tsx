@@ -5,8 +5,9 @@ import { BarChart, HBars, LineChart, Scatter } from '../ui/charts';
 import { DIM_LABEL, DIMS } from '../model/engine';
 import { retrospective } from '../model/crash';
 import { validCrashes } from '../model/learning';
-import { activitySegment } from '../model/load';
-import { symLabel } from '../catalog';
+import { capCost, dayCost, DIM_W, entryCost, K_DRAIN } from '../model/load';
+import { symLabel, TRIGGERS } from '../catalog';
+const PROT = new Set(TRIGGERS.filter(t => t.protective).map(t => t.key));
 import { DAY, dayKey, dayStart, fmtDate, isNum, mean, round, wd } from '../util';
 
 export function Analyses() {
@@ -21,7 +22,7 @@ export function Analyses() {
   // Belastung nach Kategorie
   const byCat = useMemo(() => {
     const m = new Map<string, number>();
-    for (const a of data.activities.filter(a => a.start > now - range * DAY)) { const t = data.types.find(x => x.id === a.typeId); const k = t?.category || 'Sonstige'; m.set(k, (m.get(k) || 0) + activitySegment(a, t).lp); }
+    for (const a of data.activities.filter(a => a.start > now - range * DAY && a.start <= now)) { const t = data.types.find(x => x.id === a.typeId); const k = t?.category || 'Sonstige'; m.set(k, (m.get(k) || 0) + entryCost(a, data.types, data.settings.triggerWeights)); }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [data, range, now]);
   // Vorhersage vs. Verlauf
@@ -32,11 +33,11 @@ export function Analyses() {
     <div className="page">
       <Chips options={[14, 30, 90] as const as any} value={range} onChange={v => v && setRange(v)} labels={{ 14: '14 Tage', 30: '30 Tage', 90: '90 Tage' }} />
       {!ins.enoughData && <div className="alert info small">Viele Auswertungen werden erst mit ca. 14 Tagen Check-ins aussagekräftig. Alle Zusammenhänge sind statistisch – keine nachgewiesenen Ursachen.</div>}
-      <Card title="Belastung und Energiereserve">
-        {days.length ? <LineChart labels={labels} markers={markers} series={[
-          { name: 'Energie morgens', color: 'var(--accent)', values: days.map(d => d.eMorning) },
-          { name: 'Belastung (BP)', color: 'var(--orange)', values: days.map(d => d.lp) },
-          { name: 'Belastbarkeit', color: 'var(--green)', values: days.map(d => d.capacity), width: 1, dashed: true },
+      <Card title="Tagesakku und Verbrauch">
+        {days.length ? <LineChart labels={labels} markers={markers} unit=" %" series={[
+          { name: 'Akku morgens', color: 'var(--accent)', values: days.map(d => d.eMorning) },
+          { name: 'Verbrauch', color: 'var(--orange)', values: days.map(d => dayCost(d)) },
+          { name: 'Verträglich', color: 'var(--green)', values: days.map(d => capCost(d)), width: 1, dashed: true },
         ]} /> : <Empty>Noch keine Daten.</Empty>}
         <p className="muted tiny">C = dokumentierter Crash.</p>
       </Card>
@@ -72,10 +73,10 @@ export function Analyses() {
       </Card>
       <Card title="Typische Muster vor Crashs">
         {ins.preCrash.length ? <HBars signed items={ins.preCrash.map(p => ({ label: p.label, value: p.delta, note: 'in den 3 Tagen davor über deinem Durchschnitt' }))} /> : <Empty>Noch nicht genug Crashs mit Symptomdaten.</Empty>}
-        {crashes.slice(0, 3).map(c => { const x = retrospective(r, c); return x.days.length ? <div key={c.id} className="retro"><div className="label">Vor dem Crash am {fmtDate(c.start)}</div><BarChart height={90} labels={x.days.map(d => wd(d.t))} values={x.days.map(d => d.lp)} compare={x.days.map(d => d.capacity)} colors={x.days.map(d => d.lp > d.capacity * 1.05 ? 'var(--orange)' : 'var(--accent)')} /><div className="muted tiny">{x.over} Tag(e) über der Belastbarkeit · höchster Risikoindex {x.riskMax}{isNum(x.symTrend) ? ` · Symptomtrend ${x.symTrend > 0 ? '+' : ''}${round(x.symTrend, 1)}` : ''}</div></div> : null; })}
+        {crashes.slice(0, 3).map(c => { const x = retrospective(r, c); return x.days.length ? <div key={c.id} className="retro"><div className="label">Vor dem Crash am {fmtDate(c.start)}</div><BarChart height={90} labels={x.days.map(d => wd(d.t))} values={x.days.map(d => round(dayCost(d)))} compare={x.days.map(d => round(capCost(d)))} colors={x.days.map(d => d.lp > d.capacity * 1.05 ? 'var(--orange)' : 'var(--accent)')} /><div className="muted tiny">{x.over} Tag(e) über der Belastbarkeit · höchster Risikoindex {x.riskMax}{isNum(x.symTrend) ? ` · Symptomtrend ${x.symTrend > 0 ? '+' : ''}${round(x.symTrend, 1)}` : ''}</div></div> : null; })}
       </Card>
-      <Card title="Individuelle Haupttrigger">
-        {ins.triggerEffects.length ? <HBars signed items={ins.triggerEffects.slice(0, 8).map(t => ({ label: t.label, value: t.delta, note: `${t.n} Tage · Gewicht im Modell ${t.weight}` }))} /> : <Empty>Noch zu wenige Tage mit erfassten Einflussfaktoren.</Empty>}
+      <Card title="Individuelle Einflussfaktoren">
+        {ins.triggerEffects.length ? <HBars signed items={ins.triggerEffects.slice(0, 8).map(t => ({ label: PROT.has(t.key) ? `${t.label} (eher entlastend)` : t.label, value: t.delta, note: `${t.n} Tage · ${PROT.has(t.key) ? 'Entlastung' : 'Gewicht'} im Modell ${t.weight}` }))} /> : <Empty>Noch zu wenige Tage mit erfassten Einflussfaktoren.</Empty>}
         <p className="muted tiny">Wert = Unterschied der Symptome am Folgetag (mit vs. ohne Faktor).</p>
       </Card>
       <Card title="Aktivitäten: Wirkung & Erholung">
@@ -83,9 +84,10 @@ export function Analyses() {
         {ins.combos.length > 0 && <><div className="label">Problematische Kombinationen (am selben Tag)</div>{ins.combos.map(c => <div key={c.a + c.b} className="row between small"><span>{c.a} + {c.b}</span><b>+{c.delta} <span className="muted tiny">({c.n}×)</span></b></div>)}</>}
       </Card>
       <Card title="Belastung nach Kategorie">
-        {byCat.length ? <HBars items={byCat.map(([k, v]) => ({ label: k, value: v }))} unit=" BP" /> : <Empty>Noch keine Aktivitäten.</Empty>}
+        {byCat.length ? <HBars items={byCat.map(([k, v]) => ({ label: k, value: round(v) }))} unit=" % Akku" /> : <Empty>Noch keine Aktivitäten.</Empty>}
         <div className="label">Nach Belastungsart (Zeitraum)</div>
-        <HBars items={DIMS.map(d => ({ label: DIM_LABEL[d], value: days.reduce((a, x) => a + x.lpDims[d], 0) }))} unit=" BP" />
+        <HBars items={DIMS.map(d => ({ label: DIM_LABEL[d], value: round(days.reduce((a, x) => a + x.lpDims[d], 0) * K_DRAIN * DIM_W[d]) }))} unit=" % Akku" />
+        <p className="muted tiny">Summe des geschätzten Akku-Verbrauchs im Zeitraum.</p>
       </Card>
       <Card title="Schlaf und Symptome">
         {ins.sleep.length >= 3 ? <Scatter points={ins.sleep} xLabel="Schlaf (h)" yLabel="Symptome Ø" /> : <Empty>Noch zu wenige Tage mit Schlafangabe.</Empty>}

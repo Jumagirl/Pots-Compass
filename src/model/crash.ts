@@ -1,5 +1,5 @@
 // Automatische Crash-Erkennung (Dokumentationshilfe, keine Diagnose).
-import type { Crash, CrashCategory, Data } from '../types';
+import type { Crash, CrashCategory, Data, Dims } from '../types';
 import type { EngineResult } from './engine';
 import { addDays, DAY, dayKey, dayStart, HOUR, isNum, median, round, uid } from '../util';
 
@@ -82,10 +82,10 @@ export function categorize(r: EngineResult, from: number, to: number): CrashCate
 
 /** Retrospektive der 7 Tage vor einem Crash */
 export function retrospective(r: EngineResult, c: Crash) {
-  const out = [] as { key: string; t: number; lp: number; capacity: number; energy: number; sym?: number; triggers: string[]; risk?: number }[];
+  const out = [] as { key: string; t: number; lp: number; capacity: number; energy: number; lpDims: Dims; sym?: number; triggers: string[]; risk?: number }[];
   for (let i = 7; i >= 1; i--) {
     const k = dayKey(addDays(dayStart(c.start), -i)); const d = r.dayMap.get(k);
-    if (d) out.push({ key: k, t: d.t, lp: d.lp, capacity: d.capacity, energy: d.eMorning, sym: d.symMean, triggers: d.triggers, risk: r.retroRisk.get(k)?.index });
+    if (d) out.push({ key: k, t: d.t, lp: d.lp, capacity: d.capacity, energy: d.eMorning, lpDims: d.lpDims, sym: d.symMean, triggers: d.triggers, risk: r.retroRisk.get(k)?.index });
   }
   const over = out.filter(d => d.lp > d.capacity * 1.05).length;
   const trig = Object.entries(out.flatMap(d => d.triggers).reduce((a, k) => { a[k] = (a[k] || 0) + 1; return a; }, {} as Record<string, number>)).sort((a, b) => b[1] - a[1]);

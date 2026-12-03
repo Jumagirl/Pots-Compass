@@ -68,6 +68,7 @@ export function Settings() {
     <div className="page">
       {demo && <div className="alert info small"><b>Demo-Modus:</b> Du siehst fiktive Beispieldaten. Deine echten Daten sind getrennt gespeichert und unverändert.</div>}
       <Card title="Darstellung">
+        <NameField />
         <Chips options={['dark', 'light'] as const as any} value={s.theme} onChange={v => v && setSettings({ theme: v })} labels={{ dark: 'Dunkel', light: 'Hell' }} />
         <Toggle label="Einfach-Modus" hint="Für Brain-Fog-Tage: größere Schrift und Schaltflächen, Details eingeklappt." value={s.simple} onChange={v => setSettings({ simple: v })} />
       </Card>
@@ -86,7 +87,7 @@ export function Settings() {
         <Toggle label="Menstruationszyklus erfassen" value={s.cycleTracking} onChange={v => setSettings({ cycleTracking: v })} />
       </Card>
       <Card title="Modell & Lernsystem">
-        <Num label="Basis-Belastbarkeit" unit="BP/Tag" value={s.baseCapacity} onChange={v => v && setSettings({ baseCapacity: v })} />
+        <Num label="Basis-Belastbarkeit (interner Wert)" unit="Punkte/Tag" value={s.baseCapacity} onChange={v => v && setSettings({ baseCapacity: v })} />
         <Num label="Empfindlichkeit für verzögerte Nachwirkungen" unit="0,2–1,2" step={0.05} value={s.pemSensitivity} onChange={v => v !== undefined && setSettings({ pemSensitivity: Math.max(0, Math.min(1.5, v)) })} />
         <Num label="Verzögerung der Nachwirkungen" unit="Tage" value={s.lagDays} onChange={v => v && setSettings({ lagDays: Math.max(1, Math.min(3, Math.round(v))) })} />
         <Toggle label="Automatisch lernen" hint="Passt Belastungswerte, Triggergewichte und Belastbarkeit schrittweise (max. 1× täglich) an deine Daten an." value={s.autoLearn} onChange={v => setSettings({ autoLearn: v })} />
@@ -155,3 +156,13 @@ export function Settings() {
   );
 }
 export { symLabel, daysSince };
+
+function NameField() {
+  const { data, setSettings } = useStore();
+  const [v, setV] = useState(data.settings.name || '');
+  return (
+    <label className="field"><span>Dein Vorname (für die Begrüßung, optional)</span>
+      <input value={v} onChange={e => setV(e.target.value)} onBlur={() => v.trim() !== (data.settings.name || '') && setSettings({ name: v.trim() })} placeholder="Vorname" />
+    </label>
+  );
+}

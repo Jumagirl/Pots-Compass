@@ -4,7 +4,12 @@ import type { CalEvent, EventKind, Position } from '../types';
 import { Btn, Card, Chips, COLORS, Details, Empty, Select, Num } from '../ui/common';
 import { BarChart, LineChart } from '../ui/charts';
 import { COLOR_LABEL, recoveryDays, run, EngineResult } from '../model/engine';
-import { activitySegment, eventSegments, Segment } from '../model/load';
+import { activitySegments, eventSegments, Segment } from '../model/load';
+import { akkuColor, pct } from '../model/plan';
+import { DIM_LABEL, DIMS, energyColor } from '../model/engine';
+import { Bar } from '../ui/common';
+import { SimpleExplain } from './Plan';
+import { trigLabel } from '../catalog';
 import { probability } from '../model/learning';
 import { EVENT_KINDS, EVENT_TEMPLATES } from '../catalog';
 import { addDays, dayKey, dayStart, HOUR, relDay, round, uid, wd, fmtTime } from '../util';
@@ -24,18 +29,33 @@ export function Forecast() {
         <LineChart labels={r.forecast.map(f => wd(f.t))} yMax={100}
           zones={[{ from: 0, to: 25, color: 'var(--green)' }, { from: 25, to: 50, color: 'var(--yellow)' }, { from: 50, to: 70, color: 'var(--orange)' }, { from: 70, to: 100, color: 'var(--red)' }]}
           series={[
-            { name: 'Risikoindex', color: 'var(--red)', values: r.forecast.map(f => f.risk.index), band: r.forecast.map(f => [f.risk.index - f.risk.uncertainty, f.risk.index + f.risk.uncertainty]) },
-            { name: 'Energie morgens', color: 'var(--accent)', values: r.forecast.map(f => f.eMorning) },
+            { name: 'Crash-Risikoindex', color: 'var(--red)', values: r.forecast.map(f => f.risk.index), band: r.forecast.map(f => [f.risk.index - f.risk.uncertainty, f.risk.index + f.risk.uncertainty]) },
+            { name: 'Akku morgens (%)', color: 'var(--accent)', values: r.forecast.map(f => f.eMorning) },
+            { name: 'Akku abends (%)', color: 'var(--green)', values: r.forecast.map(f => r.dayMap.get(f.key)?.eEvening ?? null), dashed: true },
           ]} />
-        <p className="muted tiny">Schattierung = Unsicherheitsbereich; sie wächst mit jedem Tag. Grundlage: geplante Termine + deine übliche Alltagsbelastung ({round(r.routineLP)} BP/Tag).</p>
+        <p className="muted tiny">Schattierung = Unsicherheitsbereich des Risikoindex; sie wächst mit jedem Tag. Grundlage: geplante Termine und Aktivitäten plus dein üblicher Alltag.</p>
         <div className="fc-list">
-          {r.forecast.map(f => (
+          {r.forecast.map(f => { const d = r.dayMap.get(f.key); return (
             <div key={f.key} className="fc">
               <div><b>{relDay(f.t, now)}</b><div className="muted tiny">{f.events.join(', ') || 'keine Termine'}</div></div>
-              <div className="right"><b style={{ color: COLORS[f.risk.color] }}>{f.risk.color === 'grey' ? '–' : f.risk.index}</b> <span className="muted tiny">±{f.risk.uncertainty} · {COLOR_LABEL[f.risk.color]}</span><div className="muted tiny">Energie {round(f.eMorning)} · {round(f.lp)}/{round(f.capacity)} BP</div></div>
+              <div className="right"><b style={{ color: COLORS[f.risk.color] }}>{f.risk.color === 'grey' ? '–' : f.risk.index}</b> <span className="muted tiny">±{f.risk.uncertainty} · {COLOR_LABEL[f.risk.color]}</span><div className="muted tiny">Akku {pct(f.eMorning)} → <b style={{ color: COLORS[akkuColor(d?.eEvening ?? 0, f.risk.color === 'grey')] }}>{pct(d?.eEvening ?? 0)}</b></div></div>
             </div>
-          ))}
+          ); })}
         </div>
+      </Card>
+
+      <Card title="Heute im Detail">
+        <div className="grid2">
+          <div><div className="muted tiny">Tagesakku jetzt</div><div className="big" style={{ color: COLORS[akkuColor(r.current.overall, r.risk.quality < 0.3)] }}>{pct(r.current.overall)}</div></div>
+          <div><div className="muted tiny">Regeneration</div><div className="mid">{r.current.regen.label}</div><div className="muted tiny">{r.current.regen.text}</div></div>
+        </div>
+        <div className="label">Akku nach Belastungsart</div>
+        <div className="dims">{DIMS.map(d => <div key={d}><span>{DIM_LABEL[d]} {pct(r.current.e[d])}</span><Bar value={r.current.e[d]} color={energyColor(r.current.e[d], r.risk.quality)} /></div>)}</div>
+        <div className="label">Belastung im Verhältnis zu dem, was du verträgst</div>
+        <div className="grid3">{([['24 h', r.current.load.h24, 1], ['48 h', r.current.load.h48, 2], ['72 h', r.current.load.h72, 3]] as const).map(([l, v, dd]) => { const x = v / (Math.max(1, r.current.capacityToday) * dd); return <div key={l}><div className="muted tiny">{l}</div><div className="mid" style={{ color: COLORS[x < 0.6 ? 'green' : x < 0.9 ? 'yellow' : x < 1.1 ? 'orange' : 'red'] }}>{String(Math.round(x * 10) / 10).replace('.', ',')}×</div></div>; })}</div>
+        <p className="muted tiny">1× = so viel, wie du geschätzt in dieser Zeit verträgst.</p>
+        {r.activeTriggers.length > 0 && <div className="muted small">Aktive Einflussfaktoren (24–48 h): {r.activeTriggers.map(trigLabel).join(', ')}</div>}
+        <Details summary="Wie die Prozente entstehen: einfach erklärt"><SimpleExplain /></Details>
       </Card>
 
       <Card title="Aktueller Risikoindex – Einflussfaktoren" right={<span className="pill" style={{ borderColor: COLORS[r.risk.color], color: COLORS[r.risk.color] }}>{r.risk.index} ± {r.risk.uncertainty}</span>}>
@@ -91,7 +111,7 @@ function Simulator() {
     const build = (chs: Change[]) => {
       const extra: Segment[] = []; const removed = new Set<string>(); const rest = new Set<string>();
       for (const c of chs) {
-        if (c.kind === 'aktivitaet') { const t = data.types.find(x => x.id === c.typeId); if (!t) continue; const seg = activitySegment({ id: c.id, typeId: t.id, name: t.name, start: addDays(today, c.day) + c.hour * HOUR, durationMin: c.durationMin, position: c.position }, t); extra.push({ ...seg, source: 'x:' + c.id }); }
+        if (c.kind === 'aktivitaet') { const t = data.types.find(x => x.id === c.typeId); if (!t) continue; for (const seg of activitySegments({ id: c.id, typeId: t.id, name: t.name, start: addDays(today, c.day) + c.hour * HOUR, durationMin: c.durationMin, position: c.position }, t, data.settings.triggerWeights)) extra.push({ ...seg, source: 'x:' + c.id }); }
         if (c.kind === 'termin') { const ev: CalEvent = { id: c.id, title: c.eventKind, kind: c.eventKind, start: addDays(today, c.day) + c.hour * HOUR, status: 'geplant', ...EVENT_TEMPLATES[c.eventKind] } as CalEvent; extra.push(...eventSegments(ev, data.types).map(s => ({ ...s, source: 'x:' + c.id }))); }
         if (c.kind === 'entfernen') removed.add(c.eventId);
         if (c.kind === 'ruhetag') { rest.add(dayKey(addDays(today, c.day))); data.events.filter(e => dayKey(e.start) === dayKey(addDays(today, c.day)) && !e.medical).forEach(e => removed.add(e.id)); }
@@ -147,16 +167,10 @@ function Simulator() {
         <button className="link" onClick={() => { setChanges([]); setBaseChanges([]); setTitle(null); }}>Zurücksetzen</button>
       </div>}
       {sim ? <>
-        <div className="label">Geschätzte Energiereserve (Tiefstwert des Tages)</div>
+        <div className="label">Tagesakku (Tiefstwert des Tages, %)</div>
         <LineChart labels={days} yMax={100} series={[
           { name: baseChanges.length ? 'A' : 'Aktueller Plan', color: 'var(--muted)', values: sim.A.forecast.map(f => f.eMin), dashed: true },
           { name: baseChanges.length ? 'B' : 'Mit Szenario', color: 'var(--accent)', values: sim.B.forecast.map(f => f.eMin), band: sim.B.forecast.map(f => [f.eMin - f.risk.uncertainty * 0.6, f.eMin + f.risk.uncertainty * 0.6]) },
-        ]} />
-        <div className="label">Belastung pro Tag (BP)</div>
-        <LineChart labels={days} series={[
-          { name: baseChanges.length ? 'A' : 'Aktueller Plan', color: 'var(--muted)', values: sim.A.forecast.map(f => f.lp), dashed: true },
-          { name: baseChanges.length ? 'B' : 'Mit Szenario', color: 'var(--orange)', values: sim.B.forecast.map(f => f.lp) },
-          { name: 'Belastbarkeit', color: 'var(--green)', values: sim.B.forecast.map(f => f.capacity), width: 1 },
         ]} />
         <div className="label">Crash-Risikoindex</div>
         <LineChart labels={days} yMax={100} series={[
@@ -171,10 +185,10 @@ function Simulator() {
             <div key={String(l)} className="mini card"><div className="muted tiny">{l}</div><div className="mid">{v === null ? `> ${sim.horizon} Tage` : v === 0 ? 'keine spürbare' : v === 1 ? '≈ 1 Tag' : `≈ ${v} Tage`}</div></div>
           ))}
         </div>
-        <table className="tbl small"><thead><tr><th>Tag</th><th>Energie (Tiefstwert)</th><th>Risiko</th></tr></thead><tbody>
-          {sim.B.forecast.map((f, i) => { const a = sim.A.forecast[i]; const d = f.risk.index - a.risk.index; return <tr key={f.key}><td>{relDay(f.t, now)}</td><td>{round(a.eMin)} → <b>{round(f.eMin)}</b></td><td>{a.risk.index} → <b style={{ color: COLORS[f.risk.color] }}>{f.risk.index}</b>{d ? <span className="muted tiny"> ({d > 0 ? '+' : ''}{d})</span> : null} <span className="muted tiny">±{f.risk.uncertainty}</span></td></tr>; })}
+        <table className="tbl small"><thead><tr><th>Tag</th><th>Akku (Tiefstwert)</th><th>Risiko</th></tr></thead><tbody>
+          {sim.B.forecast.map((f, i) => { const a = sim.A.forecast[i]; const d = f.risk.index - a.risk.index; return <tr key={f.key}><td>{relDay(f.t, now)}</td><td>{pct(a.eMin)} → <b>{pct(f.eMin)}</b></td><td>{a.risk.index} → <b style={{ color: COLORS[f.risk.color] }}>{f.risk.index}</b>{d ? <span className="muted tiny"> ({d > 0 ? '+' : ''}{d})</span> : null} <span className="muted tiny">±{f.risk.uncertainty}</span></td></tr>; })}
         </tbody></table>
-        <p className="muted tiny">Regenerationsdauer = Tage nach dem ersten veränderten Tag, bis die geschätzte Morgenenergie wieder auf dem Niveau deines unveränderten Plans liegt (höchstens 3 Punkte darunter). Je weiter in der Zukunft, desto unsicherer. Keine Garantie.</p>
+        <p className="muted tiny">Regenerationsdauer = Tage nach dem ersten veränderten Tag, bis dein Akku morgens wieder auf dem Niveau deines unveränderten Plans liegt (höchstens 3 % darunter). Je weiter in der Zukunft, desto unsicherer. Keine Garantie.</p>
       </> : <Empty>Wähle oben ein Beispiel oder stelle ein eigenes Szenario zusammen.</Empty>}
     </Card>
   );

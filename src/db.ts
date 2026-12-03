@@ -46,6 +46,15 @@ export async function loadAll(): Promise<Data> {
   if (!out.types.length) {
     out.types = DEFAULT_TYPES.map(t => ({ ...t }));
     await putMany('types', out.types);
+  } else {
+    // neu hinzugekommene Standard-Aktivitäten (z. B. Essen & Trinken) ergänzen
+    const have = new Set(out.types.map((t: any) => t.id));
+    const add = DEFAULT_TYPES.filter(t => !have.has(t.id)).map(t => ({ ...t }));
+    const mig = out.types.filter((t: any) => t.id === 'essen' && t.category === 'Alltag').map((t: any) => ({ ...t, category: 'Essen & Trinken', name: t.name === 'Essen' ? 'Essen (normale Mahlzeit)' : t.name, tags: [...new Set([...(t.tags || []), 'mahlzeit'])] }));
+    if (add.length || mig.length) {
+      out.types = [...out.types.filter((t: any) => !mig.some((m: any) => m.id === t.id)), ...mig, ...add];
+      await putMany('types', [...mig, ...add]);
+    }
   }
   return out as Data;
 }

@@ -1,3 +1,4 @@
+import { dayCost, capCost } from '../model/load';
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { CheckIn, CheckKind, Crash, CrashCategory, StandTest } from '../types';
@@ -158,7 +159,7 @@ export function CrashForm({ crash, onDone }: { crash?: Crash; onDone: () => void
       <Toggle label="Bettlägerig" value={c.bedbound} onChange={v => set({ bedbound: v })} />
       <Text label="Einschränkungen im Alltag" value={c.limitations} onChange={v => set({ limitations: v })} area />
       <div className="label">Mögliche Trigger</div>
-      <Chips multi options={TRIGGERS.map(t => t.key)} value={c.triggers} onChange={v => set({ triggers: v })} labels={Object.fromEntries(TRIGGERS.map(t => [t.key, t.label]))} />
+      <Chips multi options={TRIGGERS.filter(t => !t.protective).map(t => t.key)} value={c.triggers} onChange={v => set({ triggers: v })} labels={Object.fromEntries(TRIGGERS.map(t => [t.key, t.label]))} />
       <Select label="Art der Verschlechterung (Dokumentation, keine Diagnose)" value={c.category} options={CATS} onChange={v => set({ category: v })} labels={CATEGORY_LABEL} />
       <Num label="Dauer der Regeneration" unit="Tage" value={c.recoveryDays} onChange={v => set({ recoveryDays: v })} />
       <label className="field"><span>Zurück auf persönlichem Ausgangsniveau am</span><input type="date" value={c.baselineReturn ? toLocalInput(c.baselineReturn).slice(0, 10) : ''} onChange={e => set({ baselineReturn: e.target.value ? new Date(e.target.value + 'T12:00').getTime() : undefined })} /></label>
@@ -178,8 +179,8 @@ function Retro({ crash }: { crash: Crash }) {
   if (!x.days.length) return <Empty>Für die Woche vor diesem Crash gibt es keine Daten.</Empty>;
   return (
     <div>
-      <BarChart labels={x.days.map(d => wd(d.t))} values={x.days.map(d => d.lp)} compare={x.days.map(d => d.capacity)} colors={x.days.map(d => (d.lp > d.capacity * 1.05 ? 'var(--orange)' : 'var(--accent)'))} unit=" BP" />
-      <p className="muted tiny">Balken = Belastung, gestrichelt = geschätzte Belastbarkeit.</p>
+      <BarChart labels={x.days.map(d => wd(d.t))} values={x.days.map(d => round(dayCost(d)))} compare={x.days.map(d => round(capCost(d)))} colors={x.days.map(d => (d.lp > d.capacity * 1.05 ? 'var(--orange)' : 'var(--accent)'))} unit=" %" />
+      <p className="muted tiny">Balken = Akku-Verbrauch des Tages, gestrichelt = was du an dem Tag geschätzt vertragen hast.</p>
       <ul className="list small">
         <li>{x.over ? `${x.over} von 7 Tagen lagen über der geschätzten Belastbarkeit.` : 'Kein Tag lag deutlich über der geschätzten Belastbarkeit.'}</li>
         {isNum(x.symTrend) && <li>Symptome im Wochenverlauf: {x.symTrend > 0 ? '+' : ''}{round(x.symTrend, 1)}</li>}

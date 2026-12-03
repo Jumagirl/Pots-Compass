@@ -2,6 +2,20 @@
 
 POTS Compass ist ein **persönliches Dokumentations- und Planungswerkzeug**. Alle Zahlen sind Modellschätzungen, keine Messwerte und keine Diagnosen. Die App ersetzt keine ärztliche Untersuchung. Bei akuten schweren Beschwerden: **Notruf 112**.
 
+## Einfach erklärt
+
+- **Dein Tagesakku (in %)** zeigt, wie viel Energie dir geschätzt noch zur Verfügung steht. 100 % wäre ein voll erholter Tag.
+- **Jede Tätigkeit kostet Akku.** Wie viel, hängt davon ab, wie anstrengend sie ist, wie lange sie dauert und ob du stehst, sitzt oder liegst. Kurz und anstrengend (warm duschen, ≈ 9 %) kostet mehr als lang und leicht (eine Stunde Fernsehen, ≈ 1 %).
+- **Schlaf und Liegen laden ihn wieder auf.** Nach sehr vollen Tagen lädt er langsamer, und manches wirkt erst am nächsten Tag nach.
+- **Essen & Trinken:** Große Mahlzeiten belasten oft 1–2 Stunden danach. Koffein, Energy Drinks und Alkohol können Kreislauf oder Erholung beeinflussen. Salziges und Elektrolyte wirken bei vielen eher entlastend. Die App startet mit diesen typischen Werten und passt sie mit der Zeit an dich an.
+- **Deine Check-ins zählen mehr als die Rechnung.** Fühlst du dich schlechter als berechnet, korrigiert die App den Akku nach unten.
+- **Crash-Risiko** ist eine eigene Ampel. Sie schaut zusätzlich auf die letzten Tage, Symptome, Puls und Trigger.
+- Alles sind Schätzungen, keine Messungen. Je weiter ein Tag in der Zukunft liegt, desto ungenauer.
+
+**Ohne aktuelle Check-ins** (seit über 3 Tagen keiner, oder ganz am Anfang) zeigt die App keinen Akku-Wert, sondern „–“: Fehlende Einträge bedeuten nicht, dass du erholt bist.
+
+Die Abschnitte unten beschreiben die Rechnung im Detail. Intern arbeitet die App mit **Belastungspunkten (BP)**; in der Oberfläche siehst du nur noch Prozent.
+
 ## 1. Belastungspunkte (BP)
 
 Jede Aktivität und jeder Termin wird in Belastungspunkte umgerechnet:
@@ -17,7 +31,7 @@ Jede Aktivität und jeder Termin wird in Belastungspunkte umgerechnet:
 
 Die **Startwerte des Aktivitätskatalogs** sind editierbare Schätzungen und **nicht medizinisch validiert**.
 
-## 2. Geschätzte Energiereserve (0–100)
+## 2. Tagesakku – geschätzte Energiereserve (0–100 %)
 
 Die Energiereserve ist ein **subjektives Modell**, keine messbare biologische Größe. Sie wird **stündlich und fortlaufend** simuliert und morgens **nicht** auf 100 zurückgesetzt. Es gibt vier Teilreserven (körperlich, orthostatisch, kognitiv, emotional). Der Gesamtwert ist ihr gewichtetes Mittel (30/30/25/15 %).
 
@@ -34,6 +48,41 @@ Pro Stunde:
 - **Zeitverzögerte Nachwirkungen**: Was ein Tag über der geschätzten Belastbarkeit liegt (Überschuss) · Empfindlichkeit (Start 0,5) · 0,6, plus erwartete Nachwirkungen von Terminen, wird nach der gelernten Verzögerung (Start: 1 Tag) über 16 Stunden ab ca. 8 Uhr abgezogen.
 - **Deine Rückmeldungen korrigieren das Modell**: Ein Check-in begrenzt die Reserve nach oben (z. B. Erschöpfung → körperlich, Schwindel/Herzrasen → orthostatisch, Brain Fog → kognitiv). Diese Obergrenze gilt bis zum nächsten Check-in (höchstens 7 Tage) und lockert sich erst nach 12 Stunden langsam (+0,25 je Stunde). Ohne neue Check-ins steigt die Energie also nicht ungebremst an. Deine eingeschätzte Belastbarkeit zieht die Reserve zu 35 % in deine Richtung.
 - Die Simulation beginnt einen Tag vor deinem ersten Eintrag. Tage ohne Einträge werden im Verlauf als „keine Einträge“ gekennzeichnet und nicht für Vergleichswerte genutzt.
+
+### Akku-Verbrauch in Prozent
+
+Der Prozentwert neben einem Eintrag („−9 %“) ist der direkte Abzug vom Tagesakku:
+
+> Verbrauch (%) = BP · 3,2 · (0,30 · Anteil körperlich + 0,30 · Anteil orthostatisch + 0,25 · Anteil kognitiv + 0,15 · Anteil emotional)
+
+Weil sich der Akku parallel wieder etwas auflädt und Nachwirkungen später dazukommen, ist die Differenz „morgens → abends“ nicht exakt die Summe der Einträge. Die Wochenleiste auf „Heute“ zeigt den Akku um 20 Uhr, wenn alles Geplante stattfindet. „Üblicher Alltag“ ist die geschätzte Belastung durch nicht einzeln Eingetragenes (Median deiner letzten 14 Tage · 0,85; einzeln Geplantes ersetzt davon 30 % seiner eigenen Belastung).
+
+### Geplante Aktivitäten
+
+Aktivitäten kannst du für bis zu 7 Tage im Voraus planen. Sie zählen sofort für die Prognose. Ist ihre Zeit vorbei, fragt „Heute“ nach („Gemacht? Ja / Nein / anders“). **Ohne Antwort zählt der Eintrag als gemacht** und bleibt als „nicht bestätigt“ markiert. Nicht bestätigte Einträge zählen für den Akku, aber nicht für die Datenqualität. Bei Terminen setzt „Ja“ den Status „erledigt“, „Nein“ den Status „abgesagt“.
+
+### Entlastungsideen
+
+Bleiben an einem Tag voraussichtlich weniger als 30 % übrig, rechnet die Tagesansicht Alternativen mit dem kompletten Modell durch: einen nicht medizinischen Termin oder eine geplante Aktivität weglassen bzw. auf einen späteren Tag mit genug Reserve schieben, nach medizinischen Terminen eine Stunde Liegepause, ein ruhiger Vortag. Gezeigt werden die drei Ideen mit dem größten Effekt auf den Abend-Akku (mindestens +2 %). Medizinisch notwendige Termine werden nie zum Verschieben vorgeschlagen.
+
+### Essen & Trinken
+
+Es werden **keine Kalorien** und **keine Mengenvorgaben** verwendet. Kategorien und Startwerte (typische Erfahrungen bei POTS, nicht medizinisch validiert):
+
+| Kategorie | Wirkung im Modell (Start) |
+|---|---|
+| Kleine / normale Mahlzeit | sehr geringe Belastung (≈ 1 %) |
+| Große oder schwere Mahlzeit | Trigger „Große Mahlzeit“ + Verdauungsphase von 90 min nach dem Essen (5 BP · Gewicht, v. a. orthostatisch) |
+| Fast Food | wie große Mahlzeit, Verdauungsphase etwas stärker, zusätzlich Trigger „Fast Food“ (Start-Gewicht 0,6) |
+| Salziger Snack | entlastend: Erholung des Tages bis zu +3 % · Gewicht |
+| Süßer Snack | schwacher Trigger „Süßes“ (Start-Gewicht 0,4) |
+| Wasser / Tee | zählt zur Trinkmenge (Anzeige), keine Belastung |
+| Elektrolyte | entlastend wie Salziges, hebt „Keine Elektrolyte“ auf, zählt zur Trinkmenge |
+| Kaffee / Cola | Trigger „Koffein“ (Start-Gewicht 0,7, weil die Wirkung sehr unterschiedlich ist; das gelernte Gewicht darf bis 0 sinken, wenn Koffein dir nicht schadet) |
+| Energy Drink | Trigger „Koffein“ und „Energy Drink“, verringert die Erholung des Tages |
+| Alkohol | Trigger „Alkohol“, verringert die Erholung des Tages; zählt nicht zur Trinkmenge |
+
+Entlastende Faktoren zusammen erhöhen die Erholung höchstens um 8 %. Alle Gewichte lernt die App wie andere Trigger aus deinen Folgetag-Symptomen (bei entlastenden Faktoren umgekehrt: weniger Symptome danach → stärkere Entlastung). Die Verdauungsphase skaliert mit dem gelernten Gewicht „Große Mahlzeit“. Wasser zählt nur für die angezeigte Trinkmenge und wird nicht als Einflussfaktor gelernt, weil an fast jedem Tag getrunken wird und ein Vergleich „mit/ohne“ vor allem zeigen würde, ob du es eingetragen hast. Unvollständig eingetragene Getränke führen **nicht** automatisch zu „Wenig getrunken“ – das kommt nur aus deiner Angabe im Check-in. Wie viel Salz und Flüssigkeit für dich passt, bitte ärztlich besprechen (besonders bei Herz- oder Nierenerkrankungen oder hohem Blutdruck).
 
 ## 3. Tagesbelastbarkeit
 
@@ -138,7 +187,7 @@ Alle Daten liegen ausschließlich lokal in deinem Browser (IndexedDB) auf diesem
 
 - **Kurz sagen** (Mikrofon oben rechts oder App-Symbol lange drücken → „Sprechen“): ein Satz wie „Hab gerade 20 Minuten geduscht, Schwindel 6“. Die App zeigt, was sie verstanden hat, speichert nach 5 Sekunden automatisch, und du kannst noch 10 Sekunden lang „Rückgängig“ tippen.
 - **Tagesrückblick** (abends über das Mikrofon, das Dashboard oder den Kurzbefehl „Tagesrückblick“): Du erzählst frei. Die App liest nur die Fragen zu fehlenden Angaben laut vor, zum Beispiel Dauer, Kernsymptome, Belastbarkeit, Trinken, Elektrolyte, Essen, Präsynkopen, Periode und Besonderes. Danach hört sie automatisch zu. „Überspringen“ lässt eine Frage aus, „fertig“ führt zur Zusammenfassung. Aktivitäten ohne Uhrzeit verteilt sie in der erzählten Reihenfolge über den Tag.
-- **Verständnis**: Was du sagst, wertet die App regelbasiert auf deinem Gerät aus: Aktivitäten, Dauer, Tageszeit, Symptome 0–10 oder „leicht/stark“, Schlaf, Puls, SpO₂, Trinken, Trigger und Crash. Sätze in der Zukunft („ich will gleich duschen“) oder verneinte Aussagen werden nicht als Aktivität eingetragen.
+- **Verständnis**: Was du sagst, wertet die App regelbasiert auf deinem Gerät aus: Aktivitäten, Dauer, Tageszeit, Symptome 0–10 oder „leicht/stark“, Schlaf, Puls, SpO₂, Trinken, Essen & Getränke (z. B. „Pizza gegessen und zwei Kaffee“, „eine Flasche Wasser“), Trigger und Crash. Sätze in der Zukunft („ich will gleich duschen“) oder verneinte Aussagen werden nicht als Aktivität eingetragen.
 - **Datenschutz**: Die Spracherkennung von Chrome schickt das Gesprochene zur Erkennung an Google. Deshalb ist sie erst nach deiner ausdrücklichen Zustimmung aktiv (Einstellungen → Sprachmodus). Deine gespeicherten Daten verlassen das Gerät nicht. Ohne Zustimmung kannst du tippen oder das Diktat deiner Tastatur nutzen. Die Fragen liest die Sprachausgabe deines Handys vor.
 - **Sicherheit**: Nennst du Warnzeichen (z. B. starke Brustschmerzen, keine Luft), speichert die App nicht automatisch. Stattdessen zeigt sie sofort den Hinweis auf den Notruf 112.
 
