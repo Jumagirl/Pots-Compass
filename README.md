@@ -2,7 +2,7 @@
 
 Persönlicher POTS- und Energie-Tracker mit Frühwarnsystem, Prognose und Planungssimulator. Installierbare Web-App (PWA), Deutsch, Mobile First.
 
-**App öffnen:** https://jumagirl.github.io/pots-compass/
+**App öffnen:** https://jumagirl.github.io/Pots-Compass/
 
 ## Datenschutz
 
