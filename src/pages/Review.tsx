@@ -108,7 +108,7 @@ function summaryLines(acc: Acc): string[] {
   const sym = Object.entries(k.symptoms).map(([s, v]) => `${symLabel(s)} ${v}`); if (sym.length) out.push('Symptome: ' + sym.join(', '));
   const ex = [has(k.sleepHours) ? `Schlaf ${k.sleepHours} h` : '', has(k.sleepQuality) ? `Schlafqualität ${k.sleepQuality}` : '', has(k.capacity) ? `Belastbarkeit ${k.capacity}` : '', has(k.fluidsL) ? `${k.fluidsL} l getrunken` : '', k.food ? `gegessen: ${k.food}` : '', has(k.electrolytes) ? (k.electrolytes ? 'Elektrolyte ja' : 'keine Elektrolyte') : '', has(k.presyncope) ? `Präsynkopen ${k.presyncope}` : '', k.syncope ? `Synkopen ${k.syncope}` : '', k.period ? 'Periode' : '', ...k.triggers.map(trigLabel)].filter(Boolean);
   if (ex.length) out.push(ex.join(' · '));
-  if (acc.crash) out.push(`Crash ab jetzt · Schwere ${acc.crash.severity}`);
+  if (acc.crash) { const c = acc.crash; const n = Date.now(); out.push(`Crash ab ${c.start < n - 30 * 60000 ? dayWord(c.start, n) + fmtTime(c.start) + ' Uhr' : 'jetzt'}${c.end ? ' (vorbei)' : ''} · Schwere ${c.severity}${c.bedbound ? ' · bettlägerig' : ''}`); }
   return out;
 }
 

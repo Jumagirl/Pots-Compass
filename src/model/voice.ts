@@ -349,11 +349,17 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
     if (pw.slice(Math.max(0, ci - 3), ci).some(w => NEG.test(w)) || /angst vor|nicht crashen|vermeiden|hoffe/.test(pt) || OTHER.test(pt) || IRREAL.test(pt)) continue;
     if (/(?<![a-zäöüß])(fast|beinahe|knapp|kurz davor|kurz vor)(?![a-zäöüß])/.test(pt)) continue; // „fast einen Crash“
     if (FUTURE.test(pt.slice(0, m.index)) && !/(bin|immer noch|noch im|gerade|jetzt)/.test(pt)) continue;
-    const present = /(?<![a-zäöüß])(bin|crashe|immer noch|noch im|gerade|grad|jetzt|stecke)(?![a-zäöüß])/.test(pt);
+    const present = /(?<![a-zäöüß])(crashe|immer noch|noch im|gerade|grad|jetzt|stecke)(?![a-zäöüß])/.test(pt) || /(?<![a-zäöüß])bin (\S+ ){0,2}(im|in einem|in nem) crash/.test(pt); // „bin gestern gecrasht“ ist Vergangenheit
     const over = /(vorbei|überstanden|vorüber|zu ende|gewesen|letzte|letzten|neulich|von letzter)/.test(pt);
     if (over && !present) continue;
-    if (present) { crashStart = crashStart ?? now; crashPresent = true; continue; }
-    if (/(?<![a-zäöüß])(hatte|war|hab|habe)(?![a-zäöüß])/.test(pt)) {
+    if (present) {
+      // „seit gestern (abend)“, „seit drei Tagen“ → Beginn in der Vergangenheit
+      const seit = pt.match(/seit (vorgestern|gestern|(\S+) tag(en)?)( (früh|morgen|mittag|nachmittag|abend))?/);
+      let st = now;
+      if (seit) { const n = seit[1] === 'vorgestern' ? 2 : seit[1] === 'gestern' ? 1 : (toNum(seit[2] || '') ?? (ARTICLE.test(seit[2] || '') ? 1 : 0)); if (n) st = timeOf(seit[4] ? seit[4] : ' ', now, -n) ?? (() => { const d = new Date(now); d.setDate(d.getDate() - n); d.setHours(12, 0, 0, 0); return d.getTime(); })(); }
+      crashStart = Math.min(crashStart ?? st, st); crashPresent = true; continue;
+    }
+    if (/(?<![a-zäöüß])(hatte|war|hab|habe|bin)(?![a-zäöüß])/.test(pt)) {
       const sh = /vorgestern/.test(pt) ? -2 : /gestern/.test(pt) ? -1 : 0;
       if (sh === 0 && !/heute/.test(pt) && !timeOf(pt, now, 0)) { pastCrashTime = pastCrashTime ?? now; continue; }
       const t = timeOf(pt, now, sh) ?? (sh ? (() => { const d = new Date(now); d.setDate(d.getDate() + sh); d.setHours(12, 0, 0, 0); return d.getTime(); })() : now);
@@ -364,11 +370,13 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   }
   // „hatte gestern einen Crash und bin immer noch drin“ → Beginn gestern
   if (crashStart !== undefined && pastCrashTime !== undefined) crashStart = Math.min(crashStart, pastCrashTime);
+  // „gestern gecrasht und liege immer noch flach“: dauert noch an
+  if (crashStart !== undefined && /(immer noch|noch immer|weiterhin|liege (immer noch )?flach|komme nicht aus dem bett|bettlägerig)/.test(T)) crashPresent = true;
   if (crashStart !== undefined) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
     const cStart = Math.min(now, crashStart);
     // Vergangener Crash ohne „immer noch/bin …“: als beendet speichern (Ende heute 0 Uhr bzw. jetzt)
-    const cEnd = crashPresent ? undefined : (() => { const d = new Date(now); d.setHours(0, 0, 0, 0); return cStart < d.getTime() ? d.getTime() - 60000 : now; })();
+    const cEnd = crashPresent ? undefined : (() => { const d = new Date(cStart); d.setHours(23, 59, 0, 0); return Math.min(d.getTime(), now); })(); // Ende am Tag des Crashs
     crash = { id: uid(), start: cStart, end: cEnd, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
     lines.push(`Crash ab ${cStart < now - 30 * 60000 ? dayWord(cStart, now) + new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'}${cEnd ? ' (vorbei)' : ''} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
   }
