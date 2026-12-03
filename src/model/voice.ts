@@ -371,7 +371,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   // „hatte gestern einen Crash und bin immer noch drin“ → Beginn gestern
   if (crashStart !== undefined && pastCrashTime !== undefined) crashStart = Math.min(crashStart, pastCrashTime);
   // „gestern gecrasht und liege immer noch flach“: dauert noch an
-  if (crashStart !== undefined && /(immer noch|noch immer|weiterhin|liege (immer noch )?flach|komme nicht aus dem bett|bettlägerig)/.test(T)) crashPresent = true;
+  if (crashStart !== undefined && /((ich|bin) (\S+ )?(immer noch|noch immer|weiterhin) (im crash|flach|platt|kaputt|bettlägerig|am boden|im bett)|liege (immer noch |noch immer )?flach|komme nicht aus dem bett|bettlägerig)/.test(T) && !/(geht (es |s )?(mir )?(wieder|besser)|wieder (gut|besser|fit)|aus dem crash raus|bin raus)/.test(T)) crashPresent = true;
   if (crashStart !== undefined) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
     const cStart = Math.min(now, crashStart);
