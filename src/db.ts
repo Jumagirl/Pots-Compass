@@ -66,6 +66,12 @@ export async function saveSettings(s: Settings) {
   const db = await open(); const tx = db.transaction('kv', 'readwrite');
   tx.objectStore('kv').put(s, 'settings'); await done(tx);
 }
+/** Liest die aktuell gespeicherten Einstellungen und ergänzt nur die übergebenen Felder (verhindert Überschreiben mit veralteten Werten). */
+export async function patchSettings(patch: Partial<Settings>) {
+  const db = await open(); const tx = db.transaction('kv', 'readwrite'); const os = tx.objectStore('kv');
+  const cur = await req(os.get('settings'));
+  os.put({ ...defaultSettings(), ...(cur || {}), ...patch }, 'settings'); await done(tx);
+}
 export async function clearAll() {
   const db = await open(); const tx = db.transaction([...STORES, 'kv'], 'readwrite');
   for (const s of [...STORES, 'kv']) tx.objectStore(s).clear(); await done(tx);

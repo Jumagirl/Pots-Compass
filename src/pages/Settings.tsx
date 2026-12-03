@@ -70,6 +70,10 @@ export function Settings() {
         <Chips options={['dark', 'light'] as const as any} value={s.theme} onChange={v => v && setSettings({ theme: v })} labels={{ dark: 'Dunkel', light: 'Hell' }} />
         <Toggle label="Einfach-Modus" hint="Für Brain-Fog-Tage: größere Schrift und Schaltflächen, Details eingeklappt." value={s.simple} onChange={v => setSettings({ simple: v })} />
       </Card>
+      <Card title="Sprachmodus">
+        <Toggle label="Spracherkennung von Chrome nutzen" hint="Nur der gesprochene Satz wird zur Erkennung an Google übertragen, deine gespeicherten Daten nicht. Ohne Zustimmung kannst du tippen oder mit dem Tastatur-Mikrofon diktieren." value={!!s.voiceConsent} onChange={v => setSettings({ voiceConsent: v })} />
+        <p className="muted tiny">Schnellstart: App-Symbol lange drücken → „Sprechen“. Oder „Hey Google, öffne POTS Compass“ und oben auf das Mikrofon tippen.</p>
+      </Card>
       <Card title="Check-in">
         <div className="label">Kernsymptome (im 30-Sekunden-Check-in)</div>
         <Chips multi options={SYMPTOMS.map(x => x.key)} value={s.coreSymptoms} onChange={v => v.length && setSettings({ coreSymptoms: v })} labels={Object.fromEntries(SYMPTOMS.map(x => [x.key, x.label]))} />

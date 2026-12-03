@@ -179,6 +179,7 @@ export interface Settings {
   locks: string[];
   lastBackup?: number;
   lastLearn?: string;
+  voiceConsent?: boolean;
   backupDays: number;
   onboarded: boolean;
   dismissedWarnings: string[];

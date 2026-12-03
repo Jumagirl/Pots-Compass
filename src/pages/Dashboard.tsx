@@ -27,7 +27,7 @@ export function Dashboard({ go, quick }: { go: (p: string) => void; quick: (k: s
     <div className="page">
       {needCheck && (
         <Card className="cta">
-          <div className="row between"><div><b>{hr < 13 ? 'Guten Morgen' : hr < 18 ? 'Hallo' : 'Guten Abend'}!</b><div className="muted">Kurzer {hr < 15 ? 'Morgen' : 'Abend'}-Check-in (≈ 30 s)?</div></div><Btn onClick={() => quick('checkin')}>Los</Btn></div>
+          <div className="row between"><div><b>{hr < 13 ? 'Guten Morgen' : hr < 18 ? 'Hallo' : 'Guten Abend'}!</b><div className="muted">Kurzer {hr < 15 ? 'Morgen' : 'Abend'}-Check-in (≈ 30 s)?</div></div><div className="row gap"><Btn kind="soft" onClick={() => quick('checkin')}>Tippen</Btn><Btn onClick={() => quick(hr >= 15 ? 'review' : 'voice')}>🎙 Sprechen</Btn></div></div>
         </Card>
       )}
       <div className="rings">

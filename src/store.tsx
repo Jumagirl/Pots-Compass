@@ -66,7 +66,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const L = learn(data, r);
         if (L.types.length) await db.putMany('types', L.types);
         if (L.adjustments.length) await db.putMany('adjustments', L.adjustments);
-        await db.saveSettings({ ...data.settings, ...L.settings, lastLearn: dayKey(now) });
+        await db.patchSettings({ ...L.settings, lastLearn: dayKey(now) });
         changed = true;
       }
       // Prognose-Schnappschuss (einmal pro Tag) für den späteren Vergleich Vorhersage ↔ Verlauf
@@ -84,7 +84,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     save: async (s, item) => { await db.put(s, item); await reload(); },
     saveMany: async (s, items) => { await db.putMany(s, items); await reload(); },
     remove: async (s, id) => { await db.del(s, id); await reload(); },
-    setSettings: async p => { if (!data) return; await db.saveSettings({ ...data.settings, ...p }); await reload(); },
+    setSettings: async p => { await db.patchSettings(p); await reload(); },
     switchDemo: async on => {
       db.closeDb(); db.setDemo(on); setDemoState(on); lastSig.current = '';
       if (on) { const d = await db.loadAll(); if (!d.checkins.length) await db.replaceAll(makeDemo()); }

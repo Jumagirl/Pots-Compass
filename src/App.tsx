@@ -10,6 +10,8 @@ import { Analyses } from './pages/Analyses';
 import { Settings } from './pages/Settings';
 import { safetyAlerts } from './model/advice';
 import type { ActivityType } from './types';
+import { MicIcon, Saved, VoicePanel } from './pages/Voice';
+import { ReviewPanel } from './pages/Review';
 
 const PAGES = [
   { key: 'dashboard', label: 'Dashboard', icon: I.home },
@@ -23,9 +25,16 @@ const PAGES = [
 const pageFromHash = () => { const h = location.hash.replace('#/', ''); return PAGES.some(p => p.key === h) ? h : 'dashboard'; };
 
 function Shell() {
-  const { data, now, setSettings, demo, switchDemo, toastMsg } = useStore();
+  const { data, now, setSettings, demo, switchDemo, toastMsg, remove } = useStore();
   const [page, setPage] = useState(pageFromHash());
-  const [quick, setQuick] = useState<null | 'menu' | 'checkin' | 'crash' | 'stehtest'>(null);
+  const [quick, setQuick] = useState<null | 'menu' | 'checkin' | 'crash' | 'stehtest' | 'voice' | 'review'>(() => {
+    // Kurzbefehle vom App-Symbol: ?voice=1 bzw. ?checkin=1
+    const q = new URLSearchParams(location.search);
+    return q.get('review') ? 'review' : q.get('voice') ? 'voice' : q.get('checkin') ? 'checkin' : null;
+  });
+  const [undo, setUndo] = useState<Saved | null>(null);
+  useEffect(() => { if (location.search) history.replaceState(null, '', location.pathname + location.hash); }, []);
+  useEffect(() => { if (!undo) return; const h = setTimeout(() => setUndo(null), 10000); return () => clearTimeout(h); }, [undo]);
   const [pick, setPick] = useState<ActivityType | null>(null);
   useEffect(() => { const h = () => setPage(pageFromHash()); window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
   useEffect(() => {
@@ -45,6 +54,11 @@ function Shell() {
       <header className="top">
         <h1>{page === 'dashboard' ? <>POTS <span>Compass</span></> : title}</h1>
         {demo && <button className="demo-badge" onClick={() => go('einstellungen')}>DEMO</button>}
+        <button className="icon-btn mic-top" aria-label="Sprechen" onClick={() => {
+          // abends ohne Abend-Check-in: Tagesrückblick im Gespräch, sonst kurz etwas sagen
+          const h = new Date().getHours(); const eveningDone = data.checkins.some(c => c.ts > Date.now() - 8 * 3600_000 && new Date(c.ts).getHours() >= 16);
+          setQuick(h >= 18 && !eveningDone ? 'review' : 'voice');
+        }}><MicIcon /></button>
         <button className="icon-btn" aria-label="Einstellungen" onClick={() => go('einstellungen')}>{I.set}</button>
       </header>
       {alerts.map(a => (
@@ -68,8 +82,9 @@ function Shell() {
         {PAGES.map(p => <button key={p.key} className={page === p.key ? 'on' : ''} onClick={() => go(p.key)} aria-label={p.label}>{p.icon}<span>{(p as any).short ?? p.label}</span></button>)}
       </nav>
       <Sheet open={quick === 'menu'} onClose={() => setQuick(null)} title="Schnell erfassen">
+        <div className="grid2"><Btn onClick={() => setQuick('voice')}>🎙 Kurz sagen</Btn><Btn onClick={() => setQuick('review')}>🗣 Tagesrückblick</Btn></div>
         <div className="grid2">
-          <Btn onClick={() => setQuick('checkin')}>{checkKind === 'morgen' ? 'Morgen' : 'Abend'}-Check-in</Btn>
+          <Btn kind="soft" onClick={() => setQuick('checkin')}>{checkKind === 'morgen' ? 'Morgen' : 'Abend'}-Check-in</Btn>
           <Btn kind="soft" onClick={() => setQuick('stehtest')}>Stehtest</Btn>
           <Btn kind="soft" onClick={() => setQuick('crash')}>Crash</Btn>
           <Btn kind="ghost" onClick={() => { setQuick(null); go('kalender'); }}>Termin</Btn>
@@ -81,6 +96,9 @@ function Shell() {
       <Sheet open={quick === 'crash'} onClose={() => setQuick(null)} title="Crash dokumentieren"><CrashForm onDone={() => setQuick(null)} /></Sheet>
       <Sheet open={quick === 'stehtest'} onClose={() => setQuick(null)} title="Stehtest"><StandTestPanel onDone={() => setQuick(null)} /></Sheet>
       <Sheet open={!!pick} onClose={() => setPick(null)} title="Aktivität erfassen">{pick && <ActivityForm type={pick} onDone={() => setPick(null)} />}</Sheet>
+      <Sheet open={quick === 'voice'} onClose={() => setQuick(null)} title="Sprechen">{quick === 'voice' && <VoicePanel onReview={() => setQuick('review')} onDone={s => { setQuick(null); if (s && s.length) setUndo(s); }} />}</Sheet>
+      <Sheet open={quick === 'review'} onClose={() => setQuick(null)} title="Tagesrückblick">{quick === 'review' && <ReviewPanel onQuick={() => setQuick('voice')} onDone={s => { setQuick(null); if (s && s.length) setUndo(s); }} />}</Sheet>
+      {undo && <div className="undo" role="status"><span>Gespeichert</span><button onClick={async () => { const u = undo; setUndo(null); for (const x of u) await remove(x.store, x.id); }}>Rückgängig</button></div>}
       <Toast msg={toastMsg} />
     </div>
   );

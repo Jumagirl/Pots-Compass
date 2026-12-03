@@ -9,6 +9,11 @@
   "orientation": "portrait",
   "background_color": "#0f1419",
   "theme_color": "#0f1419",
+  "shortcuts": [
+    { "name": "Tagesrückblick", "short_name": "Rückblick", "description": "Den Tag erzählen, die App fragt nach", "url": "./?review=1", "icons": [{ "src": "icons/shortcut-voice.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Sprechen", "short_name": "Sprechen", "description": "Aktivität oder Symptome einsprechen", "url": "./?voice=1", "icons": [{ "src": "icons/shortcut-voice.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Check-in", "short_name": "Check-in", "description": "Kurzer Morgen- oder Abend-Check-in", "url": "./?checkin=1", "icons": [{ "src": "icons/shortcut-checkin.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

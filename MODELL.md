@@ -133,3 +133,11 @@ Ein Hinweis zur ärztlichen Abklärung erscheint bei SpO₂ unter 90 %, bei ≥ 
 ## Datenschutz
 
 Alle Daten liegen ausschließlich lokal in deinem Browser (IndexedDB) auf diesem Gerät. Es gibt keine Konten, keine Server und keine Übertragung an Dritte. Backups (JSON/CSV) erstellst nur du selbst. Browserdaten können beim Löschen des Browser-Speichers verloren gehen, deshalb erinnert die App regelmäßig an ein Backup.
+
+## Sprachmodus
+
+- **Kurz sagen** (Mikrofon oben rechts oder App-Symbol lange drücken → „Sprechen“): ein Satz wie „Hab gerade 20 Minuten geduscht, Schwindel 6“. Die App zeigt, was sie verstanden hat, speichert nach 5 Sekunden automatisch, und du kannst noch 10 Sekunden lang „Rückgängig“ tippen.
+- **Tagesrückblick** (abends über das Mikrofon, das Dashboard oder den Kurzbefehl „Tagesrückblick“): Du erzählst frei. Die App liest nur die Fragen zu fehlenden Angaben laut vor, zum Beispiel Dauer, Kernsymptome, Belastbarkeit, Trinken, Elektrolyte, Essen, Präsynkopen, Periode und Besonderes. Danach hört sie automatisch zu. „Überspringen“ lässt eine Frage aus, „fertig“ führt zur Zusammenfassung. Aktivitäten ohne Uhrzeit verteilt sie in der erzählten Reihenfolge über den Tag.
+- **Verständnis**: Was du sagst, wertet die App regelbasiert auf deinem Gerät aus: Aktivitäten, Dauer, Tageszeit, Symptome 0–10 oder „leicht/stark“, Schlaf, Puls, SpO₂, Trinken, Trigger und Crash. Sätze in der Zukunft („ich will gleich duschen“) oder verneinte Aussagen werden nicht als Aktivität eingetragen.
+- **Datenschutz**: Die Spracherkennung von Chrome schickt das Gesprochene zur Erkennung an Google. Deshalb ist sie erst nach deiner ausdrücklichen Zustimmung aktiv (Einstellungen → Sprachmodus). Deine gespeicherten Daten verlassen das Gerät nicht. Ohne Zustimmung kannst du tippen oder das Diktat deiner Tastatur nutzen. Die Fragen liest die Sprachausgabe deines Handys vor.
+- **Sicherheit**: Nennst du Warnzeichen (z. B. starke Brustschmerzen, keine Luft), speichert die App nicht automatisch. Stattdessen zeigt sie sofort den Hinweis auf den Notruf 112.
