@@ -62,15 +62,25 @@ export async function listCalendars(): Promise<GCal[]> {
 const B = (src: string) => new RegExp('(?<![a-zäöüß])(?:' + src + ')', 'i');
 const NOT_HUMAN = B('tier|tierarzt|tierklinik|tüv|kfz|auto|werkstatt|hund|katze');
 const MED_SRC = '\\S*arzt|\\S*ärzt|heilprakti|medizinisch|praxis|mvz|klinik|krankenhaus|ambulanz|notaufnahme|dr\\.|doktor|sprechstunde|videosprechstunde|tele-?sprechstunde|termin bei dr|' +
-  'kardio|neuro|ortho|derma|haut|hno|gyn|frauenarzt|augen|uro|endo|gastro|pneumo|lungen|rheuma|onko|radio|internist|hausarzt|zahn|kieferorth|pzr|' +
-  '\\S*log(e|in|ie)(?![a-zäöüß])|labor(?![a-zäöüß])|blutabnahme|blutbild|' +
-  'therapie|therapeut|physio|ergo|logo(?![a-zäöüß])|logopäd|krankengymnastik|kg(?![a-zäöüß])|osteopath|manuelle|lymph|massage|psychiater|psycholog|psychotherap|reha|' +
-  'untersuchung|ekg|echo|ultraschall|sono|mrt|ct(?![a-zäöüß])|röntgen|szinti|schellong|kipptisch|langzeit|holter|infusion|impfung|spritze|op(?![a-zäöüß])|operation|nachsorge|vorsorge|' +
+  'kardio|neuro|ortho|derma|hautarzt|hautklinik|hno(?![a-zäöüß])|gyn|uro(?![a-zäöüß])|urolog|endokrin|gastro|pneumo|lungenfunktion|spirometrie|rheuma|onko|radiolog|internist|zahn|kieferorth|pzr|' +
+  'tilt|schlaflabor|hebamme|akupunktur|ernährungsberatung|gesundheitsamt|krankschreibung|au abholen|au-bescheinigung|arbeitsunfähig|' +
+  '\\S*log(e|in|ie)(?![a-zäöüß])|blutabnahme|blutentnahme|blutbild|' +
+  '\\S*therapie|\\S*therapeut|physio|ergotherap|logopäd|krankengymnastik|osteopath|manuelle|lymph|massage|psychiater|psycholog|psychotherap|reha|' +
+  '\\S*untersuchung|ekg|herzecho|herzultraschall|sonografie|sono(?![a-zäöüß])|mrt|ct(?![a-zäöüß])|röntgen|szinti|schellong|kipptisch|langzeit|holter|infusion|impfung|spritze|op(?![a-zäöüß])|operation|nachsorge|vorsorge|' +
   'begutachtung|md(k)?(?![a-zäöüß])|pflegegrad|gutachter|sanitätshaus|hilfsmittel|selbsthilfe|rezept|befund';
-const MEDICAL = B(MED_SRC);
+const MEDICAL_STRONG = B(MED_SRC);
+// Kurzwörter zählen nur allein (max. 2 Wörter) oder mit medizinischem Zusammenhang („Logo entwerfen“, „1 KG Kartoffeln“ nicht)
+const SHORT = B('logo|echo|kg|ergo|labor|ultraschall|physio|reha|op')
+const SHORT_END = /(?<![a-zäöüß])(logo|echo|kg|ergo|labor|ultraschall|physio|reha|op)(?![a-zäöüß])/i;
+const MED_CONTEXT = B('termin|praxis|dr\\.|herz|befund|ergebnis|blut|arzt|ärzt|klinik|kontrolle|nachsorge|sport|schulter|knie|rücken|bein');
+const MEDICAL = { test: (t: string) => {
+  if (MEDICAL_STRONG.test(t)) return true;
+  if (SHORT_END.test(t) && SHORT.test(t)) { const w = t.trim().split(/\s+/).filter(Boolean); return w.length === 1 || (w.length === 2 && /^[A-ZÄÖÜ]/.test(w[1])) || MED_CONTEXT.test(t); } // „Physio Müller“ ja, „Logo entwerfen“ nein
+  return false;
+} };
 const KIND_RULES: [EventKind, RegExp][] = [
   ['Arzttermin', MEDICAL],
-  ['Behördentermin', B('amt(?![a-zäöüß])|ämter|jobcenter|behörde|bürgerbüro|bürgeramt|sozialamt|wohngeld|krankenkasse|viactiv|aok|tk(?![a-zäöüß])|rentenversicherung|versorgungsamt|gericht|anwalt|anwältin|notar|bank(?![a-zäöüß])|sparkasse|post(?![a-zäöüß])|postfiliale|wbs|wohnungsbesichtigung|besichtigung|vermieter')],
+  ['Behördentermin', B('\\S*amt(?![a-zäöüß])|amtsgericht|\\S*gericht|ämter|jobcenter|behörde|bürgerbüro|bürgeramt|sozialamt|wohngeld|krankenkasse|viactiv|aok|tk(?![a-zäöüß])|rentenversicherung|versorgungsamt|gericht|anwalt|anwältin|notar|\\S*bank(?![a-zäöüß])|sparkasse|post(?![a-zäöüß])|postbank|postfiliale|wbs|wohnungsbesichtigung|besichtigung|vermieter')],
   ['Betreuungstermin', B('betreuung|betreuer|assistenz|pflegedienst|alltagshilfe|haushaltshilfe|sozialarbeit|eingliederungshilfe')],
   ['Einkauf', B('einkauf|einkaufen|supermarkt|rewe|edeka|aldi|lidl|penny|netto|kaufland|drogerie|dm(?![a-zäöüß])|rossmann|apotheke|shoppen')],
   ['Besuch', B('besuch|treffen|kaffee (trinken|mit)|café|geburtstagsfeier|geburtstag bei|party|essen gehen|date(?![a-zäöüß])|theater|kino|konzert|verabredung')],
@@ -79,11 +89,12 @@ const KIND_RULES: [EventKind, RegExp][] = [
   ['Gaming', B('gaming|zocken|raid|ranked|stream|discord')],
 ];
 const PHONE = B('telefon|telefonat|anruf|anrufen|video|online|zoom|teams|tele-?sprechstunde|videosprechstunde');
-const UNCLEAR_APPOINTMENT = B('termin|sprechstunde|untersuchung|kontrolle|beratung|gutachten');
+const UNCLEAR_APPOINTMENT = { test: (t: string) => /^\s*(termin|kontrolle|untersuchung|nachsorge|vorsorge|sprechstunde)\s*$/i.test(t) || (B('termin|kontrolle|untersuchung').test(t) && B('dr\\.|befund|ergebnis|blut|herz|nachsorge|vorsorge').test(t)) };
 
 export function kindOf(title: string, location = ''): EventKind {
   const t = `${title} ${location}`;
   if (/geburtstag/i.test(t) && !/(praxis|sprechstunde)/i.test(t)) return 'Besuch';
+  if (/besuch/i.test(t) && /(krankenhaus|klinik|pflegeheim|altenheim)/i.test(t) && !/(arzt|termin|untersuchung)/i.test(t)) return 'Besuch';
   for (const [k, re] of KIND_RULES) {
     if (k === 'Arzttermin' && NOT_HUMAN.test(t)) continue;
     if (re.test(t)) return k;
@@ -136,12 +147,13 @@ export function merge(data: Data, incoming: CalEvent[], fromTs: number) {
   const manual = data.events.filter(e => e.source !== 'google');
   const save: CalEvent[] = []; const remove: string[] = []; let linked = 0;
   const seen = new Set<string>(); const usedManual = new Set<string>();
-  const similar = (a: string, b: string) => { const n = (x: string) => x.toLowerCase().replace(/[^a-zäöüß]/g, ''); const x = n(a), y = n(b); return x.slice(0, 4) === y.slice(0, 4) || x.includes(y.slice(0, 5)) || y.includes(x.slice(0, 5)); };
+  const similar = (a: string, b: string) => { const n = (x: string) => x.toLowerCase().replace(/[^a-zäöüß]/g, ''); const x = n(a), y = n(b); if (x.length < 3 || y.length < 3) return false; return x.slice(0, 5) === y.slice(0, 5) || (y.length >= 5 && x.includes(y.slice(0, 5))) || (x.length >= 5 && y.includes(x.slice(0, 5))); };
   for (const n of incoming) {
     if (seen.has(n.extId!)) continue; seen.add(n.extId!);
     const old = byExt.get(n.extId);
     if (!old) {
-      const m = manual.find(e => !usedManual.has(e.id) && Math.abs(e.start - n.start) <= 60 * 60000 && (e.kind === n.kind || similar(e.title, n.title)));
+      // nur bei ähnlichem Titel und höchstens 30 min Abstand verknüpfen; sonst beide behalten (mögliche Doppelung wird im Kalender markiert)
+      const m = manual.find(e => !usedManual.has(e.id) && Math.abs(e.start - n.start) <= 30 * 60000 && similar(e.title, n.title));
       if (m) { usedManual.add(m.id); linked++; save.push({ ...m, source: 'google', extId: n.extId, calName: n.calName, title: n.title, start: n.start, durationMin: n.durationMin, edited: true, medical: m.medical || n.medical }); continue; }
       save.push(n); continue;
     }
