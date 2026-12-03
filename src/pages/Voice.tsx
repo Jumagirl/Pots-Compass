@@ -32,7 +32,8 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
     if (r.understood) { setLeft(5); setPhase('preview'); } else setPhase('edit');
   };
 
-  const ERR: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', 'service-not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', network: 'Spracherkennung braucht Internet. Du kannst stattdessen tippen.', 'audio-capture': 'Kein Mikrofon gefunden.' };
+  const ERR: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', 'service-not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', network: 'Spracherkennung braucht Internet. Du kannst stattdessen tippen.', 'audio-capture': 'Kein Mikrofon gefunden.', 'restart-loop': 'Das Mikrofon scheint belegt zu sein (z. B. Bluetooth oder eine andere App). Du kannst tippen.' };
+  const [blocked, setBlocked] = useState(false);
   const pause = data.settings.voicePause ?? 6;
   /** Zuhören; mit append wird an den bisherigen Text angehängt („Weitersprechen“). */
   const listen = (append = false) => {
@@ -43,7 +44,7 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
     recRef.current = startDictation({
       silenceMs: pauseMs(pause), initial: base,
       onText: (f, i) => { finalRef.current = f; setInterim((f + ' ' + i).trim()); },
-      onError: code => setErr(ERR[code] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib.'),
+      onError: code => { setErr(ERR[code] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib.'); if (/not-allowed|restart-loop|audio-capture/.test(code)) setBlocked(true); },
       onEnd: f => { const t = f.trim(); if (t) evaluate(t); else { setText(base); setPhase('edit'); } },
     });
   };
@@ -96,8 +97,9 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
           <Btn full onClick={save}>{res.warnings.length ? 'Speichern' : `Speichern (${left})`}</Btn>
           <Btn kind="soft" onClick={() => setPhase('edit')}>Ändern</Btn>
         </div>
+        {err && <div className="alert abklaeren small">{err}</div>}
         <div className="row gap">
-          <Btn small kind="ghost" onClick={() => listen(true)}>🎙 Weitersprechen</Btn>
+          {!blocked && <Btn small kind="ghost" onClick={() => listen(true)}>🎙 Weitersprechen</Btn>}
         </div>
         {!res.warnings.length && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
       </>}

@@ -25,15 +25,16 @@ function speak(text: string): Promise<void> {
     } catch { res(); }
   });
 }
-function listenOnce(onInterim: (t: string) => void, recRef: React.MutableRefObject<any>, silenceMs: number): Promise<string> {
+/** Zuhören bis zur Stille. Bei einem Fehler wird schon Gesagtes trotzdem als Antwort übernommen (onPartialError zeigt den Hinweis). */
+function listenOnce(onInterim: (t: string) => void, recRef: React.MutableRefObject<any>, silenceMs: number, onPartialError?: (code: string) => void): Promise<string> {
   return new Promise((res, rej) => {
     if (!speechSupported()) return rej(new Error('nosupport'));
-    let failed = false;
+    let errCode: string | null = null;
     recRef.current = startDictation({
       silenceMs,
       onText: (f, i) => onInterim((f + ' ' + i).trim()),
-      onError: code => { failed = true; rej(new Error(code)); },
-      onEnd: f => { if (!failed) res(f.trim()); },
+      onError: code => { errCode = code; },
+      onEnd: f => { const t = f.trim(); if (t) { if (errCode) onPartialError?.(errCode); res(t); } else if (errCode) rej(new Error(errCode)); else res(''); },
     });
   });
 }
@@ -169,11 +170,12 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
           const p = data.settings.voicePause ?? 6;
           const long = q.key === 'intro' || q.key === 'mehr' || q.key === 'trig';
           const silence = p === 0 ? Infinity : long ? pauseMs(p) : Math.min(pauseMs(p), 3500);
-          try { text = await Promise.race([listenOnce(setInterim, recRef, silence), waitForTyped()]); }
+          const partialErr = (code: string) => { setErr(code === 'network' ? 'Verbindung zur Spracherkennung unterbrochen – das bisher Gesagte habe ich übernommen.' : 'Spracherkennung unterbrochen – das bisher Gesagte habe ich übernommen.'); if (code === 'not-allowed' || code === 'restart-loop') voiceOn.current = false; };
+          try { text = await Promise.race([listenOnce(setInterim, recRef, silence, partialErr), waitForTyped()]); }
           catch (e: any) {
-            const m: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome das Mikrofon für diese Seite erlauben – oder tippe deine Antwort.', network: 'Die Spracherkennung braucht Internet. Du kannst die Antwort tippen.', nosupport: 'Spracherkennung nicht verfügbar. Bitte tippe deine Antwort.' };
+            const m: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome das Mikrofon für diese Seite erlauben – oder tippe deine Antwort.', network: 'Die Spracherkennung braucht Internet. Du kannst die Antwort tippen.', nosupport: 'Spracherkennung nicht verfügbar. Bitte tippe deine Antwort.', 'restart-loop': 'Das Mikrofon scheint belegt zu sein (z. B. durch Bluetooth oder eine andere App). Bitte tippe deine Antwort.' };
             setErr(m[e?.message] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib deine Antwort.');
-            if (e?.message === 'not-allowed' || e?.message === 'nosupport') voiceOn.current = false;
+            if (e?.message === 'not-allowed' || e?.message === 'nosupport' || e?.message === 'restart-loop') voiceOn.current = false;
             setStatus('wartet'); text = await waitForTyped();
           }
           waitTyped.current = null; try { recRef.current?.abort(); } catch { /* */ }
