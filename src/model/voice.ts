@@ -55,7 +55,7 @@ const SYM: [string, RegExp][] = [
   ['muskelschmerzen', W('muskelschmerz\\w*|gliederschmerz\\w*')],
   ['muskelschwaeche', W('muskelschwäche|schwache beine|beine sind schwach|wack(e)?lige beine')],
   ['zittrigkeit', W('zittrig\\w*|zitter\\w*')],
-  ['atemnot', W('atemnot|luftnot|kurzatmig\\w*|keine luft|kaum luft|schlecht luft')],
+  ['atemnot', W('atemnot|luftnot|kurzatmig\\w*|keine luft(?![a-zäöüß])|kaum luft(?![a-zäöüß])|schlecht luft(?![a-zäöüß])')],
   ['brustenge', W('brustenge|enge in der brust|druck auf der brust|brustschmerz\\w*|schmerzen in der brust')],
   ['kaelte', W('kälteintoleranz|friere|frier\\w*|mir ist kalt')],
   ['hitzeint', W('hitzeintoleranz|mir ist heiß|überhitzt')],
@@ -69,7 +69,7 @@ const SYM: [string, RegExp][] = [
 const ACT: [string, RegExp][] = [
   ['duschen-haare', W('haare gewaschen|haare waschen|haarwäsche|dusch\\w* (mit|und) haar\\w*')],
   ['duschen-warm', W('dusch\\w*|geduscht')],
-  ['zaehne-sitz', W('zähne\\w* im sitzen|im sitzen zähne')],
+  ['zaehne-sitz', W('zähne( \\S+)? im sitzen|im sitzen zähne')],
   ['zaehne-steh', W('zähne geputzt|zähneputzen|zähne putzen')],
   ['foehnen', W('föhn\\w*|geföhnt')],
   ['kochen', W('gekocht|kochen|koche|essen gemacht|essen zubereitet|essen zubereiten')],
@@ -93,13 +93,21 @@ const ACT: [string, RegExp][] = [
 ];
 
 const FUTURE = /(?<![a-zäöüß])(gleich|nachher|will|wollte|werde|werd|möchte|muss|müsste|sollte|plane|vorhaben|übermorgen)(?![a-zäöüß])/;
+// Wunsch/Möglichkeit: nie als erledigt werten, auch wenn „hab/war“ im Satz steht
+const IRREAL = /(?<![a-zäöüß])(vielleicht|hätte|hätt|wäre|würde|könnte|eventuell|evtl)(?![a-zäöüß])/;
+// Tätigkeiten anderer Personen („meine Mutter hat gekocht“, „gekocht hat mein Freund“, „sie ist umgekippt“)
+const PEOPLE = '(mutter|mama|vater|papa|freundin|freund|schwester|bruder|oma|opa|partner|partnerin|mann|frau|kollegin|kollege|nachbarin|nachbar|tochter|sohn|katze|hund|betreuerin|betreuer)';
+const OTHER = new RegExp(`(?<![a-zäöüß])(mein|meine|meiner|unser|unsere|die|der) ${PEOPLE} (\\S+ )?(hat|ist|war|hatte|hatten|sind|wurde)(?![a-zäöüß])|(?<![a-zäöüß])(hat|ist|war|hatte) (mein|meine|unser|unsere) ${PEOPLE}|(^| )(sie|er|jemand|die anderen) (hat|ist|war|hatte)(?![a-zäöüß])`);
+const PASTDAY = /(?<![a-zäöüß])(vorgestern|gestern)(?![a-zäöüß])/;
+const LONGAGO = /(?<![a-zäöüß])((letzte|letzten|vorige|vorigen|vergangene|vergangenen) (woche|wochen|monat|tage)|vor (\S+) (tagen|wochen|monaten)|neulich|letztens)(?![a-zäöüß])/;
 const TOMORROW = /(?<!heute |am )(?<![a-zäöüß])morgen(?![a-zäöüß])/;
 const PAST = /(?<![a-zäöüß])(hab|habe|hatte|war|bin|gerade|grad|vorhin|eben)(?![a-zäöüß])/;
-const NEG_CHUNK = /(?<![a-zäöüß])(nicht|kein|keine|keinen|nie|weder|ausgefallen|abgesagt|verschoben)(?![a-zäöüß])/;
+const NEG_CHUNK = /(?<![a-zäöüß])(nicht|kein|keine|keinen|nie|weder|ausgefallen|abgesagt|verschoben|ausgelassen|ausfallen|verzichtet|geschwänzt)(?![a-zäöüß])/;
 
 /** Ist das Wort an Position i verneint? (bis 3 Wörter davor, oder „… nicht“ danach im selben Teilsatz) */
-function negatedAt(ws: string[], i: number, after = 4) {
-  for (let j = Math.max(0, i - 3); j < i; j++) if (NEG.test(ws[j])) return !(ws[j] === 'nicht' && /^(so|mehr|ganz)$/.test(ws[j + 1] || ''));
+const STOP = /^(nur|aber|und|sondern|dafür|doch|dann|jedoch)$/;
+function negatedAt(ws: string[], i: number, after = 4, blocked?: Set<number>) {
+  for (let j = i - 1; j >= Math.max(0, i - 3); j--) { if (STOP.test(ws[j]) || blocked?.has(j)) break; if (NEG.test(ws[j])) return !(ws[j] === 'nicht' && /^(so|mehr|ganz)$/.test(ws[j + 1] || '')); }
   for (let j = i + 1; j <= Math.min(ws.length - 1, i + after); j++) {
     if (/^(und|aber|dann|sondern)$/.test(ws[j])) break;
     if (NEG.test(ws[j]) && !/^(so|mehr|ganz)$/.test(ws[j + 1] || '')) return true;
@@ -125,20 +133,21 @@ function durationOf(seg: string): number | undefined {
   return undefined;
 }
 
-function timeOf(seg: string, now: number): number | undefined {
-  const d = new Date(now);
-  const at = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); if (t.getTime() > now + HOUR) t.setDate(t.getDate() - 1); return t.getTime(); };
+function timeOf(seg: string, now: number, shift = 0): number | undefined {
+  const d = new Date(now); if (shift) d.setDate(d.getDate() + shift);
+  const ref = shift ? d.getTime() + 24 * HOUR : now;
+  const at = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); if (!shift && t.getTime() > now + HOUR) t.setDate(t.getDate() - 1); return t.getTime(); };
   const pm = (h: number) => (h < 8 && d.getHours() >= 12 ? h + 12 : h);
   const half = seg.match(/um halb (\S+)/); if (half) { const n = toNum(half[1]); if (n !== undefined && n >= 1 && n <= 12) return at(pm(n - 1), 30); }
   const m = seg.match(/um (\d{1,2})(?:[:.](\d{2}))?(?: uhr)?/) || seg.match(/(\d{1,2}) uhr/) || seg.match(/um (\S+) uhr/);
   if (m) { const h = toNum(m[1]); const mi = Number(m[2] || 0); if (h !== undefined && h <= 23) return at(h <= 12 ? pm(h) : h, mi); }
-  if (/gestern abend/.test(seg)) { const t = new Date(d); t.setDate(t.getDate() - 1); t.setHours(20, 0, 0, 0); return t.getTime(); }
-  const cap = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); return Math.min(t.getTime(), now); };
+  if (!shift && /gestern abend/.test(seg)) { const t = new Date(d); t.setDate(t.getDate() - 1); t.setHours(20, 0, 0, 0); return t.getTime(); }
+  const cap = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); return Math.min(t.getTime(), ref); };
   if (/(heute früh|heute morgen|morgens|am morgen|nach dem aufstehen)/.test(seg)) return cap(9);
   if (/(vormittags|am vormittag|heute vormittag)/.test(seg)) return cap(10, 30);
   if (/(heute nachmittag|nachmittags|am nachmittag)/.test(seg)) return cap(15);
   if (/(heute mittag|(?<![a-zäöüß])mittags|am mittag|zum mittag)/.test(seg)) return cap(12, 30);
-  if (/(heute abend|abends|am abend)/.test(seg)) return cap(19);
+  if (/(heute abend|abends|am abend|gestern abend)/.test(seg)) return cap(19);
   return undefined;
 }
 
@@ -149,20 +158,24 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const WS = words(T);
   // ---------- Aktivitäten ----------
   // Abschnitte (Satzzeichen, „aber“, „sondern“) teilen sich eine Verneinung; Teilsätze (und, dann …) haben eigene Zeitangaben
-  const chunks = T.split(/[.,]| aber | sondern | doch /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
+  const chunks = T.split(/[.,]| aber | sondern | doch | deshalb | daher | darum | weil | deswegen | sodass | also /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
   const activities: ActivityEntry[] = []; const durStated: boolean[] = []; const timeStated: boolean[] = [];
   const seen = new Set<string>();
   for (const chunk of chunks) {
     if (NEG_CHUNK.test(chunk) && !/nicht (so|mehr|ganz)/.test(chunk)) continue; // „heute nicht geduscht“, „weder … noch …“
+    if (OTHER.test(chunk) || IRREAL.test(chunk) || LONGAGO.test(chunk)) continue; // andere Personen, Wunsch, länger her
+    let cursor = 0;
     const clauses = chunk.split(/ und dann | dann | danach | außerdem | und | später | anschließend /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
     for (const cl of clauses) {
       if ((FUTURE.test(cl) || TOMORROW.test(cl)) && !PAST.test(cl)) continue;
+      const shift = /(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(cl) || /(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(chunk) ? -2 : PASTDAY.test(cl) || PASTDAY.test(chunk) ? -1 : 0;
       const found: { id: string; idx: number }[] = []; const taken: [number, number][] = [];
       for (const t of data.types.filter(t => t.custom && t.name.length > 2)) { const i = cl.indexOf(t.name.toLowerCase()); if (i >= 0) { found.push({ id: t.id, idx: i }); taken.push([i, i + t.name.length]); } }
       for (const [id, re] of ACT) {
         if (!typeMap.has(id)) continue;
         const m = re.exec(cl); if (!m || m.index === undefined) continue;
         const a = m.index, b = a + m[0].length;
+        if (/(?<![a-zäöüß])(statt|anstatt|ohne|ohne zu)( \S+)?\s*$/.test(cl.slice(Math.max(0, a - 18), a))) { taken.push([a, b]); continue; } // „statt einkaufen“, „ohne zu duschen“
         if (taken.some(([x, y]) => a < y && b > x)) continue;
         if (found.some(f => f.id.startsWith('duschen') && id.startsWith('duschen'))) continue;
         found.push({ id, idx: a }); taken.push([a, b]);
@@ -175,14 +188,17 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
       if (found.length > 1 && durAll !== undefined && dm) {
         let best = Infinity; found.forEach((f, i) => { const d = f.idx >= dm.index ? f.idx - dm.index : (dm.index - f.idx) * 1.5; if (d < best) { best = d; durOwner = i; } });
       }
-      const at = timeOf(cl, now) ?? timeOf(chunk, now);
+      const atCl = timeOf(cl, now, shift); const at = atCl ?? timeOf(chunk, now, shift) ?? (shift ? (() => { const t = new Date(now); t.setDate(t.getDate() + shift); t.setHours(12, 0, 0, 0); return t.getTime(); })() : undefined);
       found.forEach((f, fi) => {
         const durSaid = fi === durOwner ? durAll : undefined;
         const t = typeMap.get(f.id) as ActivityType;
         let position: Position = t.position;
         if (/im sitzen|sitzend|hingesetzt/.test(cl)) position = 'sitzend'; else if (/im stehen|stehend/.test(cl)) position = 'stehend'; else if (/im liegen|liegend|im bett/.test(cl)) position = 'liegend';
         const dur = durSaid ?? t.defaultMin;
-        const start = at ?? now - dur * 60000;
+        let start = at ?? now - dur * 60000;
+        // Zeit nur aus dem Abschnitt übernommen: nacheinander statt überlappend
+        if (at !== undefined && atCl === undefined && cursor > start) start = cursor + 10 * 60000;
+        if (at !== undefined) cursor = start + dur * 60000;
         const key = f.id + '|' + Math.round(start / 600000);
         if (seen.has(key)) return; seen.add(key);
         const e: ActivityEntry = { id: uid(), typeId: f.id, name: t.name, start, durationMin: dur, position, note: `Gesprochen: „${text.trim()}“` };
@@ -194,10 +210,12 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
     }
   }
   // ---------- Check-in ----------
+  // Wortbereiche, die andere Personen oder zurückliegende Tage betreffen, zählen nicht für Symptome/Synkopen/Warnzeichen
+  const masked = new Set<number>(); { let off = 0; for (const part of T.split(/([.,]| aber | und | sondern | deshalb | weil | daher | darum )/)) { const n = words(part).length; if (part.trim() && (OTHER.test(' ' + part + ' ') || LONGAGO.test(part) || PASTDAY.test(part))) for (let k = off; k < off + n; k++) masked.add(k); off += n; } }
   const ck: CheckIn = { id: uid(), ts: now, kind: new Date(now).getHours() < 13 ? 'morgen' : 'abend', symptoms: {}, triggers: [], warnings: [], note: `Gesprochen: „${text.trim()}“` };
   let ckUsed = false;
   const hits: { key: string; pos: number; len: number }[] = [];
-  for (const [key, re] of SYM) { const m = re.exec(T); if (m && m.index !== undefined) hits.push({ key, pos: wordIndex(T, m.index), len: words(m[0]).length }); }
+  for (const [key, re] of SYM) { const g = new RegExp(re.source, 'g'); let m: RegExpExecArray | null; while ((m = g.exec(T))) { const pos = wordIndex(T, m.index); if (!masked.has(pos)) { hits.push({ key, pos, len: words(m[0]).length }); break; } } }
   hits.sort((a, b) => a.pos - b.pos);
   const consumed = new Set<number>();
   const score = (j: number) => { const w = WS[j]; if (!w || ARTICLE.test(w)) return undefined; const n = toNum(w); if (n === undefined || n > 10) return undefined; if (WS[j + 1] && /^(minute|minuten|min|stunde|stunden|std|uhr|liter|l|prozent|mal|grad)$/.test(WS[j + 1])) return undefined; return n; };
@@ -207,8 +225,13 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   for (const h of hits) {
     let v = vals.get(h.key);
     const isLuft = h.key === 'atemnot' && /^(keine|kaum)$/.test(WS[h.pos]);
+    const blocked = new Set<number>(); hits.forEach(o => { if (o !== h) for (let k = o.pos; k < o.pos + o.len; k++) blocked.add(k); });
+    const afterW = WS.slice(h.pos + h.len, h.pos + h.len + 4).join(' ');
     if (v === undefined) {
-      if (!isLuft && negatedAt(WS, h.pos, h.len + 3)) v = 0;
+      if (/(?<![a-zäöüß])(fast|beinahe|so gut wie) (weg|vorbei|verschwunden)/.test(afterW)) v = 1;
+      else if (/(?<![a-zäöüß])(weg|vorbei|verschwunden|abgeklungen)(?![a-zäöüß])/.test(afterW)) v = 0;
+      else if (/(?<![a-zäöüß])(besser|weniger)(?![a-zäöüß])/.test(afterW)) v = 3;
+      else if (!isLuft && negatedAt(WS, h.pos, h.len + 3, blocked)) v = 0;
       else {
         const win = WS.slice(Math.max(0, h.pos - 2), h.pos + h.len + 2).join(' ');
         if (/nicht (mehr |ganz )?so/.test(win)) v = 3;
@@ -223,14 +246,16 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const sl = T.match(/ (\S+) stunden geschlafen/) || T.match(/geschlafen[^.]{0,20}? (\S+) stunden/);
   if (sl) { const n = toNum(sl[1]); if (n !== undefined && n <= 16) { ck.sleepHours = n; ckUsed = true; } }
   const sq = T.match(/(nicht (so )?gut|schlecht|kaum|wenig|unruhig|okay|ok|mittel|geht so|gut|super|toll|durch) ?geschlafen/);
-  if (sq) { ck.sleepQuality = /nicht|schlecht|kaum|wenig|unruhig/.test(sq[1]) ? 2 : /okay|ok|mittel|geht so/.test(sq[1]) ? 5 : 8; ckUsed = true; }
+  const sq2 = T.match(/geschlafen,? aber (nicht (so )?gut|schlecht|unruhig)/);
+  if (sq2) { ck.sleepQuality = 3; ckUsed = true; }
+  else if (sq) { ck.sleepQuality = /nicht|schlecht|kaum|wenig|unruhig/.test(sq[1]) ? 2 : /okay|ok|mittel|geht so/.test(sq[1]) ? 5 : 8; ckUsed = true; }
   // Belastbarkeit
   const bel = /belastbar\w*/.exec(T); if (bel) { const p = wordIndex(T, bel.index); for (let j = p; j < p + 5; j++) { const n = score(j); if (n !== undefined) { ck.capacity = n; ckUsed = true; break; } } }
   // Präsynkopen / Synkopen (mit Verneinung)
-  const pre = W('fast umgekippt|beinahe umgekippt|fast ohnmächtig|beinahe ohnmächtig|präsynkope\\w*|schwarz vor augen').exec(T);
-  if (pre && pre.index !== undefined) { const p = wordIndex(T, pre.index); if (negatedAt(WS, p, 5)) ck.presyncope = 0; else { const m = T.match(/ (\S+) ?mal /); ck.presyncope = (m && toNum(m[1])) || 1; } ckUsed = true; }
-  const syn = W('umgekippt|ohnmächtig|ohnmacht|synkope\\w*|bewusstlos').exec(T);
-  if (syn && syn.index !== undefined && !(pre && Math.abs((pre.index ?? 0) - syn.index) < 15)) {
+  const pre = W('fast umgekippt|beinahe umgekippt|fast ohnmächtig|beinahe ohnmächtig|fast (das )?bewusstsein verloren|beinahe bewusstlos|präsynkope\\w*|schwarz vor augen').exec(T);
+  if (pre && pre.index !== undefined && !masked.has(wordIndex(T, pre.index))) { const p = wordIndex(T, pre.index); if (negatedAt(WS, p, 5)) ck.presyncope = 0; else { const m = T.match(/ (\S+) ?mal /); ck.presyncope = (m && toNum(m[1])) || 1; } ckUsed = true; }
+  const syn = W('umgekippt|ohnmächtig|ohnmacht|synkope\\w*|bewusstlos|bewusstsein verloren').exec(T);
+  if (syn && syn.index !== undefined && !masked.has(wordIndex(T, syn.index)) && !(pre && Math.abs((pre.index ?? 0) - syn.index) < 15)) {
     const p = wordIndex(T, syn.index);
     if (negatedAt(WS, p, 7)) ck.syncope = 0; else { ck.syncope = 1; if (/(lange|nicht wieder|immer noch|nicht richtig) (zu mir|wach|erholt)|lange bewusstlos/.test(T)) ck.syncopeSlowRecovery = true; }
     ckUsed = true;
@@ -248,12 +273,14 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const el = /elektrolyt\w*/.exec(T);
   if (el) { const p2 = wordIndex(T, el.index); ck.electrolytes = !(negatedAt(WS, p2, 4) || /vergessen|ausgelassen/.test(T)); ckUsed = true; }
   const per = W('periode|meine tage|menstruation').exec(T);
-  if (per && per.index !== undefined) { ck.period = !negatedAt(WS, wordIndex(T, per.index), 3); ckUsed = true; }
+  if (per && per.index !== undefined) { ck.period = !negatedAt(WS, wordIndex(T, per.index), 3) && !/(periode|tage|menstruation) (ist |sind )?(vorbei|zu ende|weg)|(periode|tage) (hat |haben )?aufgehört/.test(T); ckUsed = true; }
   // Trigger (nur unverneint)
   const TR: [string, string][] = [['hitze', 'hitze|heiß draußen|so heiß|sehr warm|schwül'], ['koffein', 'kaffee|koffein|cola|energy'], ['stress', 'stress|gestritten|aufgeregt|angst|nervös'], ['infekt', 'infekt|erkältet|erkältung|fieber|grippe|corona'], ['schmerzen', 'schmerzen|tut weh'], ['verdauung', 'verdauung|durchfall|verstopf\\w*|blähung\\w*'], ['reiz', 'reizüberflutung|zu laut|zu viel los|überreizt|reizüberflutet'], ['keinePausen', 'keine pause|ohne pause|keine pausen']];
   for (const [k, src] of TR) {
     const m = W(src).exec(T); if (!m || m.index === undefined) continue;
-    if (k !== 'keinePausen' && negatedAt(WS, wordIndex(T, m.index), 2)) continue;
+    const tp = wordIndex(T, m.index);
+    if (masked.has(tp)) continue;
+    if (k !== 'keinePausen' && WS.slice(Math.max(0, tp - 3), tp).some(w => NEG.test(w))) continue; // auch „nicht so heiß“
     if (k === 'schmerzen' && / in der brust/.test(T.slice(m.index, m.index + 25))) continue;
     ck.triggers.push(k); ckUsed = true;
   }
@@ -261,11 +288,12 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const warn = (src: string, key: string, label: string) => {
     const m = W(src).exec(T); if (!m || m.index === undefined) return;
     const pos = wordIndex(T, m.index);
+    if (masked.has(pos)) return;
     if (WS.slice(Math.max(0, pos - 3), pos).some(w => NEG.test(w)) && !/^(keine|kaum)$/.test(WS[pos])) return;
     ck.warnings.push(key); warnings.push(label); ckUsed = true;
   };
   warn('(starke|heftige|massive|schlimme|sehr starke) (brustschmerz\\w*|schmerzen in der brust)|brustschmerz\\w* (sind )?(sehr )?(stark|heftig|schlimm)|schmerzen in der brust (sind )?(sehr )?(stark|heftig)', 'brustschmerz', 'Starke Brustschmerzen');
-  warn('((kriege|bekomme|krieg|habe|hab) )?(keine|kaum) luft|schwere atemnot|starke atemnot', 'atemnot', 'Schwere Atemnot');
+  warn('((kriege|bekomme|krieg|habe|hab) )?(keine|kaum) luft(?![a-zäöüß])|schwere atemnot|starke atemnot', 'atemnot', 'Schwere Atemnot');
   warn('(starke|heftige) blutung|blute stark', 'blutung', 'Starke Blutung');
   warn('lähmung|kann nicht (mehr )?sprechen|sehstörung|gesicht hängt', 'neuro', 'Neurologische Ausfälle');
   // Brustschmerz zusammen mit Atemnot gilt immer als Warnzeichen
@@ -282,7 +310,8 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   // ---------- Crash (nur unverneint, nicht in der Zukunft) ----------
   let crash: Crash | undefined;
   const cm = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz').exec(T);
-  if (cm && cm.index !== undefined && !negatedAt(WS, wordIndex(T, cm.index), 3) && !FUTURE.test(T.slice(Math.max(0, cm.index - 25), cm.index)) && !/angst vor (einem )?crash/.test(T)) {
+  const crashOver = /(vorbei|überstanden|vorüber|zu ende|hatte|hatten|war|gewesen|letzte|letzten|gestern|vorgestern|neulich|von letzter|angst vor|nicht crashen|vermeiden)/.test(T);
+  if (cm && cm.index !== undefined && !masked.has(wordIndex(T, cm.index)) && !crashOver && !negatedAt(WS, wordIndex(T, cm.index), 3) && !FUTURE.test(T.slice(Math.max(0, cm.index - 25), cm.index)) && !IRREAL.test(T)) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
     crash = { id: uid(), start: now, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
     lines.push(`Crash ab jetzt · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
