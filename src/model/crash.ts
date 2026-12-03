@@ -13,7 +13,7 @@ export const CATEGORY_LABEL: Record<CrashCategory, string> = {
 /** Tagesmittel ≥ max(5, Normalniveau + 2,5) oder Synkope ⇒ Crash-Tag. Aufeinanderfolgende Tage werden zusammengefasst. */
 export function detectCrashes(data: Data, r: EngineResult): { create: Crash[]; update: Crash[]; remove: string[] } {
   const create: Crash[] = []; const update: Crash[] = [];
-  const pendingAuto = data.crashes.filter(c => c.auto && c.status === 'erkannt');
+  const pendingAuto = data.crashes.filter(c => c.auto && c.status === 'erkannt' && c.start >= r.start + DAY); // nur innerhalb des Rechenfensters
   // Erst erkennen, wenn dein persönliches Normalniveau bekannt ist (≥ 5 Tage mit Check-ins) – sonst Fehlalarme
   if (!r.symBaselineKnown) return { create, update, remove: pendingAuto.map(c => c.id) };
   const matched = new Set<string>();

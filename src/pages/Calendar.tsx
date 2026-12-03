@@ -111,7 +111,7 @@ export function Calendar() {
         {d && (f || d.hasData) ? <div className="muted small">{f ? 'Prognose' : 'Verlauf'}: Energie morgens {round(d.eMorning)} · Belastung {round(d.lp)} / {round(d.capacity)} BP</div> : t < dayStart(now) ? <div className="muted small">Für diesen Tag gibt es keine Einträge.</div> : null}
         {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}</div></div><span className="pill">{round(eventLP(e, data.types))} BP</span></button>)}
         {acts.length > 0 && <Details summary={`${acts.length} erfasste Aktivitäten`}>{acts.map(a => <div key={a.id} className="row between small"><span>{fmtTime(a.start)} {a.name}</span><span className="muted">{fmtMin(a.durationMin)}</span></div>)}</Details>}
-        {!evs.length && !acts.length && <div className="muted small">Keine Einträge.</div>}
+        {!evs.length && !acts.length && t >= dayStart(now) && <div className="muted small">Keine Termine.</div>}
         {t >= dayStart(now) && <Btn small kind="soft" onClick={() => add(t)}>+ Termin</Btn>}
       </Card>
     );

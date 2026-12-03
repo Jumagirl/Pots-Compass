@@ -15,7 +15,7 @@ export function recommendations(data: Data, r: EngineResult, ins?: Insights): Ad
   let streak = 0;
   for (let i = 0; i < 7; i++) { const d = r.dayMap.get(dayKey(addDays(dayStart(r.now), -i))); if (d && isNum(d.fatigue) && d.fatigue >= Math.max(5, r.symBaseline + 1.5)) streak++; else if (i > 0) break; }
   if (streak >= 3) out.push({ level: 'hinweis', text: `Deine Erschöpfung ist seit ${streak} Tagen erhöht.`, why: 'Vielleicht passt heute eher ein ruhigerer Tag mit Pausen im Liegen.' });
-  if (r.current.regen.label !== 'Weitgehend erholt') out.push({ level: 'hinweis', text: 'Du hast dich von der Belastung der letzten Tage möglicherweise noch nicht vollständig erholt.', why: r.current.regen.text });
+  if (r.current.regen.color !== 'grey' && r.current.regen.label !== 'Weitgehend erholt') out.push({ level: 'hinweis', text: 'Du hast dich von der Belastung der letzten Tage möglicherweise noch nicht vollständig erholt.', why: r.current.regen.text });
   // Heute schon viel
   const usedPct = r.current.usedToday / Math.max(1, r.current.capacityToday);
   if (usedPct > 0.85) out.push({ level: 'hinweis', text: `Heute hast du schon etwa ${round(usedPct * 100)} % deiner geschätzten Tagesbelastbarkeit genutzt.`, why: 'Weitere anstrengende Tätigkeiten könnten heute eher zu viel werden. Leichte Dinge bleiben gut möglich.' });

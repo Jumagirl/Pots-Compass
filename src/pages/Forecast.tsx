@@ -87,7 +87,7 @@ function Simulator() {
     if (!changes.length && !baseChanges.length) return null;
     const all = [...changes, ...baseChanges];
     const maxDay = Math.max(0, ...all.map(c => ('day' in c ? c.day : 0)));
-    const horizon = Math.min(14, Math.max(7, maxDay + 4)); // Folgetage eines späten Termins bleiben sichtbar
+    const horizon = Math.min(21, Math.max(14, maxDay + 8)); // lang genug für Folgetage und Regenerationsdauer
     const build = (chs: Change[]) => {
       const extra: Segment[] = []; const removed = new Set<string>(); const rest = new Set<string>();
       for (const c of chs) {

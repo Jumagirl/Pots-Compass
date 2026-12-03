@@ -75,7 +75,7 @@ Die App zeigt außerdem, welche Faktoren sich seit gestern um mindestens 1,5 Pun
 
 Für die Zukunft simuliert die App weiter: geplante Termine + deine **übliche Alltagsbelastung** (85 % des Medians der erfassten Tagesbelastung der letzten 14 Tage, Start 25 BP; an Tagen mit großen Terminen etwas weniger). Symptomabweichungen klingen in der Prognose um 40 % pro Tag ab. Die Unsicherheit wächst mit jedem Tag.
 
-Der **Was-wäre-wenn-Simulator** rechnet dieselbe Simulation mit hinzugefügten oder entfernten Aktivitäten, Terminen oder Ruhetagen. Deine gespeicherten Daten werden dabei nicht verändert. Die **Regenerationsdauer** ist die Zahl der Tage nach dem ersten veränderten Tag, bis die geschätzte Morgenenergie wieder höchstens 3 Punkte unter deinem unveränderten Plan liegt. Der Prognosezeitraum wird bei späten Terminen automatisch verlängert (bis 14 Tage), damit die Folgetage sichtbar sind.
+Der **Was-wäre-wenn-Simulator** rechnet dieselbe Simulation mit hinzugefügten oder entfernten Aktivitäten, Terminen oder Ruhetagen. Deine gespeicherten Daten werden dabei nicht verändert. Die **Regenerationsdauer** ist die Zahl der Tage nach dem ersten veränderten Tag, bis die geschätzte Morgenenergie wieder höchstens 3 Punkte unter deinem unveränderten Plan liegt. Der Simulator rechnet mindestens 14 Tage voraus (bei späten Terminen bis 21), damit Folgetage und Regenerationsdauer sichtbar sind.
 
 ## 6. Statistische Wahrscheinlichkeit
 
