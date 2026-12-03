@@ -1,6 +1,6 @@
 // Service Worker: speichert die App für die Offline-Nutzung. Gesundheitsdaten liegen nur in IndexedDB, nie im Cache.
-const CACHE = 'pots-compass-mx7jwxgg';
-const FILES = ['./', './index.html', './app.js?v=mx7jwxgg', './styles.css?v=mx7jwxgg', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/shortcut-voice.png', './icons/shortcut-checkin.png'];
+const CACHE = 'pots-compass-mx7k4hoy';
+const FILES = ['./', './index.html', './app.js?v=mx7k4hoy', './styles.css?v=mx7k4hoy', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/shortcut-voice.png', './icons/shortcut-checkin.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

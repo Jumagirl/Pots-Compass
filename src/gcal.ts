@@ -43,7 +43,9 @@ export function disconnect() {
 
 async function api(path: string) {
   if (!hasToken()) throw new Error('nicht angemeldet');
-  const r = await fetch('https://www.googleapis.com/calendar/v3/' + path, { headers: { Authorization: 'Bearer ' + token!.value } });
+  let r: Response;
+  try { r = await fetch('https://www.googleapis.com/calendar/v3/' + path, { headers: { Authorization: 'Bearer ' + token!.value } }); }
+  catch { throw new Error('Keine Internetverbindung – bitte später aktualisieren.'); }
   if (r.status === 401) { token = null; throw new Error('Anmeldung abgelaufen – bitte erneut verbinden.'); }
   if (!r.ok) throw new Error(`Google Kalender antwortet mit Fehler ${r.status}.`);
   return r.json();
@@ -56,63 +58,101 @@ export async function listCalendars(): Promise<GCal[]> {
 }
 
 // ---------- Zuordnung Titel → Termin-Art ----------
+// Muster gelten nur am Wortanfang (verhindert „labor“ in „Kollaboration“, „date“ in „Update“, „amt“ in „Gesamtschule“).
+const B = (src: string) => new RegExp('(?<![a-zäöüß])(?:' + src + ')', 'i');
+const NOT_HUMAN = B('tier|tierarzt|tierklinik|tüv|kfz|auto|werkstatt|hund|katze');
+const MED_SRC = '\\S*arzt|\\S*ärzt|heilprakti|medizinisch|praxis|mvz|klinik|krankenhaus|ambulanz|notaufnahme|dr\\.|doktor|sprechstunde|videosprechstunde|tele-?sprechstunde|termin bei dr|' +
+  'kardio|neuro|ortho|derma|haut|hno|gyn|frauenarzt|augen|uro|endo|gastro|pneumo|lungen|rheuma|onko|radio|internist|hausarzt|zahn|kieferorth|pzr|' +
+  '\\S*log(e|in|ie)(?![a-zäöüß])|labor(?![a-zäöüß])|blutabnahme|blutbild|' +
+  'therapie|therapeut|physio|ergo|logo(?![a-zäöüß])|logopäd|krankengymnastik|kg(?![a-zäöüß])|osteopath|manuelle|lymph|massage|psychiater|psycholog|psychotherap|reha|' +
+  'untersuchung|ekg|echo|ultraschall|sono|mrt|ct(?![a-zäöüß])|röntgen|szinti|schellong|kipptisch|langzeit|holter|infusion|impfung|spritze|op(?![a-zäöüß])|operation|nachsorge|vorsorge|' +
+  'begutachtung|md(k)?(?![a-zäöüß])|pflegegrad|gutachter|sanitätshaus|hilfsmittel|selbsthilfe|rezept|befund';
+const MEDICAL = B(MED_SRC);
 const KIND_RULES: [EventKind, RegExp][] = [
-  ['Arzttermin', /(arzt|ärztin|praxis|mvz|klinik|krankenhaus|ambulanz|dr\.|doktor|kardiolog|neurolog|internist|hausarzt|zahnarzt|labor|blutabnahme|therapie|therapeut|physio|ergo|logopäd|psychiater|psycholog|reha|untersuchung|ekg|mrt|röntgen|impfung)/i],
-  ['Behördentermin', /(amt|jobcenter|behörde|bürgerbüro|bürgeramt|krankenkasse|viactiv|rentenversicherung|versorgungsamt|gericht|anwalt|bank|post|wbs|wohnungsbesichtigung|besichtigung)/i],
-  ['Betreuungstermin', /(betreuung|betreuer|assistenz|pflegedienst|ambulant|alltagshilfe|haushaltshilfe|sozialarbeit)/i],
-  ['Einkauf', /(einkauf|einkaufen|supermarkt|rewe|edeka|aldi|lidl|penny|netto|drogerie|dm |rossmann|apotheke)/i],
-  ['Besuch', /(besuch|treffen|kaffee|geburtstag|feier|party|essen gehen|date|freund|freundin|mama|papa|familie|theater|kino|konzert)/i],
-  ['Haushalt', /(putzen|wäsche|aufräumen|staubsaugen|haushalt)/i],
-  ['Duschen', /(duschen|haare waschen|baden)/i],
-  ['Gaming', /(gaming|zocken|raid|ranked|stream|discord)/i],
+  ['Arzttermin', MEDICAL],
+  ['Behördentermin', B('amt(?![a-zäöüß])|ämter|jobcenter|behörde|bürgerbüro|bürgeramt|sozialamt|wohngeld|krankenkasse|viactiv|aok|tk(?![a-zäöüß])|rentenversicherung|versorgungsamt|gericht|anwalt|anwältin|notar|bank(?![a-zäöüß])|sparkasse|post(?![a-zäöüß])|postfiliale|wbs|wohnungsbesichtigung|besichtigung|vermieter')],
+  ['Betreuungstermin', B('betreuung|betreuer|assistenz|pflegedienst|alltagshilfe|haushaltshilfe|sozialarbeit|eingliederungshilfe')],
+  ['Einkauf', B('einkauf|einkaufen|supermarkt|rewe|edeka|aldi|lidl|penny|netto|kaufland|drogerie|dm(?![a-zäöüß])|rossmann|apotheke|shoppen')],
+  ['Besuch', B('besuch|treffen|kaffee (trinken|mit)|café|geburtstagsfeier|geburtstag bei|party|essen gehen|date(?![a-zäöüß])|theater|kino|konzert|verabredung')],
+  ['Haushalt', B('putzen|wäsche|aufräumen|staubsaugen|haushalt')],
+  ['Duschen', B('duschen|haare waschen|(?<!-)baden(?![a-zäöüß-])')],
+  ['Gaming', B('gaming|zocken|raid|ranked|stream|discord')],
 ];
-const MEDICAL = /(arzt|ärztin|praxis|mvz|klinik|krankenhaus|ambulanz|dr\.|doktor|kardiolog|neurolog|internist|hausarzt|zahnarzt|labor|blutabnahme|therapie|physio|ergo|logopäd|psychiater|reha|untersuchung|ekg|mrt|röntgen|impfung)/i;
+const PHONE = B('telefon|telefonat|anruf|anrufen|video|online|zoom|teams|tele-?sprechstunde|videosprechstunde');
+const UNCLEAR_APPOINTMENT = B('termin|sprechstunde|untersuchung|kontrolle|beratung|gutachten');
 
 export function kindOf(title: string, location = ''): EventKind {
   const t = `${title} ${location}`;
-  for (const [k, re] of KIND_RULES) if (re.test(t)) return k;
+  if (/geburtstag/i.test(t) && !/(praxis|sprechstunde)/i.test(t)) return 'Besuch';
+  for (const [k, re] of KIND_RULES) {
+    if (k === 'Arzttermin' && NOT_HUMAN.test(t)) continue;
+    if (re.test(t)) return k;
+  }
   return 'Sonstiges';
 }
+/** Im Zweifel medizinisch: echte Arzt-/Therapiebegriffe oder unklare „Termin/Untersuchung/Kontrolle“ ohne andere Zuordnung. */
+export function isMedical(title: string, location = '', kind = kindOf(title, location)) {
+  const t = `${title} ${location}`;
+  if (NOT_HUMAN.test(t) && !/(?<![a-zäöüß])(arzt|praxis|klinik)/i.test(t.replace(/tierarzt|tierklinik/gi, ''))) return false;
+  if (/geburtstag/i.test(t) && !/(?<![a-zäöüß])(praxis|termin)/i.test(t)) return false;
+  return kind === 'Arzttermin' || (kind === 'Sonstiges' && UNCLEAR_APPOINTMENT.test(t));
+}
 
-/** Google-Ereignis → Kalendereintrag mit Vorlage der erkannten Art. Dauer und Zeit kommen aus Google. */
+/** Google-Ereignis → Kalendereinträge (ganztägige über mehrere Tage: je ein Eintrag pro Tag, max. 14). */
 export function mapEvent(g: any, calName: string): CalEvent | null {
-  if (g.status === 'cancelled') return null;
+  return mapEventAll(g, calName)[0] ?? null;
+}
+export function mapEventAll(g: any, calName: string): CalEvent[] {
+  if (g.status === 'cancelled') return [];
   const allDay = !!g.start?.date && !g.start?.dateTime;
   const start = new Date(g.start?.dateTime || g.start?.date + 'T00:00:00').getTime();
   const end = new Date(g.end?.dateTime || g.end?.date + 'T00:00:00').getTime();
-  if (!Number.isFinite(start)) return null;
+  if (!Number.isFinite(start)) return [];
   const title = (g.summary || 'Termin').trim();
-  const kind = kindOf(title, g.location || '');
+  const loc = (g.location || '').trim();
+  const kind = kindOf(title, loc);
   const tpl = EVENT_TEMPLATES[kind];
   const dur = allDay ? tpl.durationMin : Math.max(5, Math.round((end - start) / 60000));
-  // ohne Ort gilt die Vorlage (Einkauf/Arzt = unterwegs); „zuhause/online/Telefon“ = keine Wege
-  const home = !!g.location && /(zuhause|zu hause|daheim|online|telefon|video|zoom|teams)/i.test(g.location);
-  const travel = home ? 0 : g.location && !tpl.travelMin ? 30 : tpl.travelMin;
-  // Bei sehr langen Terminen Sitz-/Stehanteil an die Dauer anpassen
+  // ohne Ort gilt die Vorlage (Einkauf/Arzt = unterwegs); Telefon/Video/zuhause (auch im Titel) = keine Wege
+  const home = PHONE.test(title) || (!!loc && /(zuhause|zu hause|daheim|online|telefon|video|zoom|teams)/i.test(loc));
+  const travel = home ? 0 : loc && !tpl.travelMin ? 30 : tpl.travelMin;
   const scale = tpl.durationMin ? Math.min(4, dur / tpl.durationMin) : 1;
-  return {
-    id: 'g_' + g.id, extId: g.id, source: 'google', calName, title, kind, start: allDay ? start + 10 * 3600_000 : start,
+  const base = {
+    extId: g.id, source: 'google' as const, calName, title, kind,
     ...tpl, durationMin: dur, travelMin: travel, walkMin: home ? 0 : tpl.walkMin, waitMin: home ? 0 : tpl.waitMin,
     sitMin: Math.round(tpl.sitMin * scale), standMin: Math.round(tpl.standMin * scale),
-    medical: MEDICAL.test(title) || tpl.medical, status: 'geplant', allDay,
-    note: [g.location ? `Ort: ${g.location}` : '', 'Aus Google Kalender übernommen – Belastung geschätzt aus dem Titel.'].filter(Boolean).join(' · '),
-  } as CalEvent;
+    medical: isMedical(title, loc, kind), status: 'geplant' as const, allDay,
+    note: [loc ? `Ort: ${loc}` : '', 'Aus Google Kalender übernommen – Belastung geschätzt aus dem Titel.'].filter(Boolean).join(' · '),
+  };
+  if (!allDay) return [{ id: 'g_' + g.id, start, ...base } as CalEvent];
+  const days = Math.max(1, Math.min(14, Math.round((end - start) / 86400000)));
+  return Array.from({ length: days }, (_, i) => ({ id: `g_${g.id}_${i}`, ...base, extId: `${g.id}#${i}`, start: start + i * 86400000 + 10 * 3600_000 } as CalEvent));
 }
 
-/** Abgleich: neue Termine anlegen, geänderte aktualisieren (deine Belastungsangaben bleiben, wenn du sie angepasst hast), in Google gelöschte zukünftige Termine entfernen. */
+/** Abgleich: neue Termine anlegen, geänderte aktualisieren (deine Belastungsangaben und Notizen bleiben), in Google gelöschte zukünftige Termine entfernen.
+ *  Ein schon von Hand eingetragener Termin zur gleichen Zeit wird mit dem Google-Termin verknüpft statt verdoppelt. */
 export function merge(data: Data, incoming: CalEvent[], fromTs: number) {
   const byExt = new Map(data.events.filter(e => e.source === 'google').map(e => [e.extId, e]));
-  const save: CalEvent[] = []; const remove: string[] = [];
-  const seen = new Set<string>();
+  const manual = data.events.filter(e => e.source !== 'google');
+  const save: CalEvent[] = []; const remove: string[] = []; let linked = 0;
+  const seen = new Set<string>(); const usedManual = new Set<string>();
+  const similar = (a: string, b: string) => { const n = (x: string) => x.toLowerCase().replace(/[^a-zäöüß]/g, ''); const x = n(a), y = n(b); return x.slice(0, 4) === y.slice(0, 4) || x.includes(y.slice(0, 5)) || y.includes(x.slice(0, 5)); };
   for (const n of incoming) {
-    seen.add(n.extId!);
+    if (seen.has(n.extId!)) continue; seen.add(n.extId!);
     const old = byExt.get(n.extId);
-    if (!old) { save.push(n); continue; }
-    const keep = old.edited ? { ...old, title: n.title, start: n.start, durationMin: n.durationMin, calName: n.calName } : { ...n, id: old.id, status: old.status === 'abgesagt' || old.status === 'erledigt' || old.status === 'erfasst' ? old.status : n.status };
+    if (!old) {
+      const m = manual.find(e => !usedManual.has(e.id) && Math.abs(e.start - n.start) <= 60 * 60000 && (e.kind === n.kind || similar(e.title, n.title)));
+      if (m) { usedManual.add(m.id); linked++; save.push({ ...m, source: 'google', extId: n.extId, calName: n.calName, title: n.title, start: n.start, durationMin: n.durationMin, edited: true, medical: m.medical || n.medical }); continue; }
+      save.push(n); continue;
+    }
+    const keepStatus = old.status === 'abgesagt' || old.status === 'erledigt' || old.status === 'erfasst' ? old.status : n.status;
+    const keep = old.edited
+      ? { ...old, title: n.title, start: n.start, durationMin: n.durationMin, calName: n.calName }
+      : { ...n, id: old.id, status: keepStatus, note: old.note ?? n.note };
     if (JSON.stringify(keep) !== JSON.stringify(old)) save.push(keep);
   }
   for (const [ext, e] of byExt) if (!seen.has(ext!) && e.start >= fromTs) remove.push(e.id);
-  return { save, remove };
+  return { save, remove, linked };
 }
 
 export async function fetchEvents(calIds: string[], cals: GCal[], from: number, to: number, allDay: boolean): Promise<CalEvent[]> {
@@ -122,7 +162,7 @@ export async function fetchEvents(calIds: string[], cals: GCal[], from: number, 
     let page = '';
     for (let i = 0; i < 5; i++) {
       const j = await api(`calendars/${encodeURIComponent(id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${new Date(from).toISOString()}&timeMax=${new Date(to).toISOString()}${page ? '&pageToken=' + page : ''}`);
-      for (const g of j.items || []) { const e = mapEvent(g, name); if (e && (allDay || !e.allDay)) out.push(e); }
+      for (const g of j.items || []) for (const e of mapEventAll(g, name)) if (allDay || !e.allDay) out.push(e);
       if (!j.nextPageToken) break; page = j.nextPageToken;
     }
   }

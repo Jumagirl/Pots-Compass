@@ -44,7 +44,7 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
   const lv = lpLevel(lp, data.settings.baseCapacity);
   const isNew = !data.events.some(x => x.id === e.id);
   return (
-    <form onSubmit={async x => { x.preventDefault(); const changed = e.source === 'google' && ['durationMin', 'travelMin', 'walkMin', 'stairs', 'waitMin', 'sitMin', 'standMin', 'phys', 'cog', 'emo', 'breaksPossible', 'aftereffect', 'medical', 'kind'].some(k => (e as any)[k] !== (ev0 as any)[k]); await save('events', changed ? { ...e, edited: true } : e); toast('Termin gespeichert'); onDone(); }}>
+    <form onSubmit={async x => { x.preventDefault(); const changed = e.source === 'google' && ['durationMin', 'travelMin', 'walkMin', 'stairs', 'waitMin', 'sitMin', 'standMin', 'phys', 'cog', 'emo', 'breaksPossible', 'aftereffect', 'medical', 'kind', 'note'].some(k => (e as any)[k] !== (ev0 as any)[k]); await save('events', changed ? { ...e, edited: true } : e); toast('Termin gespeichert'); onDone(); }}>
       {e.source === 'google' && <div className="alert info small">Aus Google Kalender ({e.calName}). Zeit und Titel kommen von Google; deine Anpassungen der Belastung bleiben beim nächsten Abgleich erhalten.</div>}
       {isNew && <><div className="label">Art</div><Chips options={EVENT_KINDS} value={e.kind} onChange={(k: EventKind) => k && setE(x => ({ ...x, ...EVENT_TEMPLATES[k], kind: k, title: x.title === x.kind || !x.title ? k : x.title }))} /></>}
       <Text label="Titel" value={e.title} onChange={v => set({ title: v })} />

@@ -17,16 +17,18 @@ export function useGcalSync() {
     if (!s.gcalClientId?.trim()) { setErr('Bitte zuerst die Client-ID eintragen.'); return; }
     setBusy(true); setErr(null);
     try {
+      if (!navigator.onLine) throw new Error('Keine Internetverbindung – bitte später aktualisieren.');
       if (!hasToken()) await authorize(s.gcalClientId, !opts.firstTime && !!s.gcalLastSync);
       const list = await listCalendars(); setCals(list);
-      const ids = s.gcalCalendars?.length ? s.gcalCalendars.filter(id => list.some(c => c.id === id)) : list.filter(c => !SKIP_CAL.test(c.id + ' ' + c.name)).map(c => c.id);
+      const ids = s.gcalCalendars ? s.gcalCalendars.filter(id => list.some(c => c.id === id)) : list.filter(c => !SKIP_CAL.test(c.id + ' ' + c.name)).map(c => c.id);
+      if (!ids.length) throw new Error('Kein Kalender ausgewählt – bitte unter „Welche Kalender?“ mindestens einen einschalten.');
       const now = Date.now(); const from = now - DAY; const to = now + 35 * DAY;
       const incoming = await fetchEvents(ids, list, from, to, !!s.gcalAllDay);
-      const { save, remove: rm } = merge(data, incoming, from);
+      const { save, remove: rm, linked } = merge(data, incoming, from);
       if (save.length) await saveMany('events', save);
       for (const id of rm) await remove('events', id);
-      await setSettings({ gcalEnabled: true, gcalLastSync: Date.now(), ...(s.gcalCalendars?.length ? {} : { gcalCalendars: ids }) });
-      toast(`Google Kalender: ${incoming.length} Termin(e) abgeglichen${save.length ? `, ${save.length} neu/geändert` : ''}${rm.length ? `, ${rm.length} entfernt` : ''}`);
+      await setSettings({ gcalEnabled: true, gcalLastSync: Date.now(), ...(s.gcalCalendars ? {} : { gcalCalendars: ids }) });
+      toast(`Google Kalender: ${incoming.length} Termin(e) abgeglichen${save.length ? `, ${save.length} neu/geändert` : ''}${rm.length ? `, ${rm.length} entfernt` : ''}${linked ? `, ${linked} mit vorhandenen Einträgen verknüpft` : ''}`);
     } catch (e: any) { setErr(e?.message || 'Abgleich fehlgeschlagen.'); }
     setBusy(false);
   };
