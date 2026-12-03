@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Btn } from '../ui/common';
 import type { ActivityEntry, CheckIn, Crash, Data } from '../types';
-import { durationIn, isEnd, isSkip, litersIn, numbersIn, parseSpeech, yesNo, ParseResult } from '../model/voice';
+import { dayWord, durationIn, isEnd, isSkip, litersIn, numbersIn, parseSpeech, yesNo, ParseResult } from '../model/voice';
 import { symLabel, trigLabel } from '../catalog';
 import { dayStart, fmtMin, fmtTime, HOUR, uid } from '../util';
 import { MicIcon, Saved, speechSupported } from './Voice';
@@ -211,7 +211,7 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
     onDone(saved);
   };
   useEffect(() => {
-    if (phase !== 'summary' || paused || acc.current.warnings.length) return;
+    if (phase !== 'summary' || paused || acc.current.warnings.length || (!acc.current.activities.length && !summaryLines(acc.current).length)) return;
     if (left <= 0) { save(); return; }
     const h = setTimeout(() => setLeft(l => l - 1), 1000); return () => clearTimeout(h);
   }, [phase, left, paused]); // eslint-disable-line
@@ -233,16 +233,16 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
         <h3>Zusammenfassung</h3>
         {!a.activities.length && !lines.length && <p className="muted">Ich habe leider nichts Auswertbares verstanden.</p>}
         {a.activities.map((x, i) => (
-          <div key={x.id} className="row between item"><span>{fmtTime(x.start)} {x.name} · {fmtMin(x.durationMin)} · {x.position}</span>
+          <div key={x.id} className="row between item"><span>{dayWord(x.start, Date.now())}{fmtTime(x.start)} {x.name} · {fmtMin(x.durationMin)} · {x.position}</span>
             <button className="link danger" aria-label={`${x.name} entfernen`} onClick={() => { a.activities.splice(i, 1); a.durStated.splice(i, 1); a.timeStated.splice(i, 1); setPaused(true); force(n => n + 1); }}>✕</button></div>
         ))}
         {lines.map((l, i) => <div key={i} className="small">{l}</div>)}
         {a.warnings.length > 0 && <div className="alert notfall"><div>Du hast Warnzeichen genannt ({a.warnings.join(', ')}). Bei akuten, schweren Beschwerden ruf bitte sofort den <b>Notruf 112</b>.</div><a className="btn danger small" href="tel:112">112 anrufen</a></div>}
         <div className="row gap">
-          <Btn full onClick={save} disabled={!a.activities.length && !lines.length}>{a.warnings.length || paused ? 'Speichern' : `Speichern (${left})`}</Btn>
+          <Btn full onClick={save} disabled={!a.activities.length && !lines.length}>{a.warnings.length || paused || (!a.activities.length && !lines.length) ? 'Speichern' : `Speichern (${left})`}</Btn>
           <Btn kind="ghost" onClick={() => onDone(null)}>Verwerfen</Btn>
         </div>
-        {!a.warnings.length && !paused && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
+        {!a.warnings.length && !paused && (a.activities.length > 0 || lines.length > 0) && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
         <p className="muted tiny">Aktivitäten ohne genannte Uhrzeit verteilt die App in der erzählten Reihenfolge über den Tag. Alles lässt sich später unter Aktivitäten bzw. Symptome → Verlauf ändern.</p>
       </div>
     );

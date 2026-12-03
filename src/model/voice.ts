@@ -94,13 +94,17 @@ const ACT: [string, RegExp][] = [
 
 const FUTURE = /(?<![a-zäöüß])(gleich|nachher|will|wollte|werde|werd|möchte|muss|müsste|sollte|plane|vorhaben|übermorgen)(?![a-zäöüß])/;
 // Wunsch/Möglichkeit: nie als erledigt werten, auch wenn „hab/war“ im Satz steht
-const IRREAL = /(?<![a-zäöüß])(vielleicht|hätte|hätt|wäre|würde|könnte|eventuell|evtl)(?![a-zäöüß])/;
+const IRREAL = /(?<![a-zäöüß])(hätte|hätt|wäre|würde|könnte)(?![a-zäöüß])/;
+// „vielleicht/eventuell“: nur dann Absicht, wenn keine Vergangenheit im Teilsatz steht („ich hab vielleicht 20 Minuten geduscht“ zählt)
+const MAYBE = /(?<![a-zäöüß])(vielleicht|eventuell|evtl)(?![a-zäöüß])/;
+const ME = /(?<![a-zäöüß])(ich|hab|habe|bin|mich|mir)(?![a-zäöüß])/;
+const TODAY = /(?<![a-zäöüß])(heute|jetzt|gerade|grad|eben|vorhin)(?![a-zäöüß])/;
 // Tätigkeiten anderer Personen („meine Mutter hat gekocht“, „gekocht hat mein Freund“, „sie ist umgekippt“)
 const PEOPLE = '(mutter|mama|vater|papa|freundin|freund|schwester|bruder|oma|opa|partner|partnerin|mann|frau|kollegin|kollege|nachbarin|nachbar|tochter|sohn|katze|hund|betreuerin|betreuer)';
 const OTHER = new RegExp(`(?<![a-zäöüß])(mein|meine|meiner|unser|unsere|die|der) ${PEOPLE} (\\S+ )?(hat|ist|war|hatte|hatten|sind|wurde)(?![a-zäöüß])|(?<![a-zäöüß])(hat|ist|war|hatte) (mein|meine|unser|unsere) ${PEOPLE}|(^| )(sie|er|jemand|die anderen) (hat|ist|war|hatte)(?![a-zäöüß])`);
 const PASTDAY = /(?<![a-zäöüß])(vorgestern|gestern)(?![a-zäöüß])/;
 const LONGAGO = /(?<![a-zäöüß])((letzte|letzten|vorige|vorigen|vergangene|vergangenen) (woche|wochen|monat|tage)|vor (\S+) (tagen|wochen|monaten)|neulich|letztens)(?![a-zäöüß])/;
-const TOMORROW = /(?<!heute |am )(?<![a-zäöüß])morgen(?![a-zäöüß])/;
+const TOMORROW = /(?<!heute |am |gestern |vorgestern )(?<![a-zäöüß])morgen(?![a-zäöüß])/;
 const PAST = /(?<![a-zäöüß])(hab|habe|hatte|war|bin|gerade|grad|vorhin|eben)(?![a-zäöüß])/;
 const NEG_CHUNK = /(?<![a-zäöüß])(nicht|kein|keine|keinen|nie|weder|ausgefallen|abgesagt|verschoben|ausgelassen|ausfallen|verzichtet|geschwänzt)(?![a-zäöüß])/;
 
@@ -115,6 +119,12 @@ function negatedAt(ws: string[], i: number, after = 4, blocked?: Set<number>) {
   return false;
 }
 const wordIndex = (s: string, charIdx: number) => words(s.slice(0, charIdx)).length;
+/** „gestern “, „vorgestern “ oder Datum – heute bleibt leer */
+export function dayWord(t: number, now: number) {
+  const a = new Date(t); a.setHours(0, 0, 0, 0); const b = new Date(now); b.setHours(0, 0, 0, 0);
+  const diff = Math.round((b.getTime() - a.getTime()) / 864e5);
+  return diff === 0 ? '' : diff === 1 ? 'gestern ' : diff === 2 ? 'vorgestern ' : `${a.getDate()}.${a.getMonth() + 1}. `;
+}
 
 function durationOf(seg: string): number | undefined {
   if (/dreiviertel ?stunde/.test(seg)) return 45;
@@ -143,11 +153,11 @@ function timeOf(seg: string, now: number, shift = 0): number | undefined {
   if (m) { const h = toNum(m[1]); const mi = Number(m[2] || 0); if (h !== undefined && h <= 23) return at(h <= 12 ? pm(h) : h, mi); }
   if (!shift && /gestern abend/.test(seg)) { const t = new Date(d); t.setDate(t.getDate() - 1); t.setHours(20, 0, 0, 0); return t.getTime(); }
   const cap = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); return Math.min(t.getTime(), ref); };
-  if (/(heute früh|heute morgen|morgens|am morgen|nach dem aufstehen)/.test(seg)) return cap(9);
+  if (/(heute früh|heute morgen|morgens|am morgen|nach dem aufstehen|gestern (früh|morgen)|vorgestern (früh|morgen))/.test(seg)) return cap(9);
   if (/(vormittags|am vormittag|heute vormittag)/.test(seg)) return cap(10, 30);
-  if (/(heute nachmittag|nachmittags|am nachmittag)/.test(seg)) return cap(15);
-  if (/(heute mittag|(?<![a-zäöüß])mittags|am mittag|zum mittag)/.test(seg)) return cap(12, 30);
-  if (/(heute abend|abends|am abend|gestern abend)/.test(seg)) return cap(19);
+  if (/nachmittags?(?![a-zäöüß])/.test(seg)) return cap(15);
+  if (/(?<![a-zäöüß])mittags?(?![a-zäöüß])/.test(seg)) return cap(12, 30);
+  if (/(?<![a-zäöüß])abends?(?![a-zäöüß])/.test(seg)) return cap(19);
   return undefined;
 }
 
@@ -158,17 +168,28 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   const WS = words(T);
   // ---------- Aktivitäten ----------
   // Abschnitte (Satzzeichen, „aber“, „sondern“) teilen sich eine Verneinung; Teilsätze (und, dann …) haben eigene Zeitangaben
-  const chunks = T.split(/[.,]| aber | sondern | doch | deshalb | daher | darum | weil | deswegen | sodass | also /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
+  const chunks = T.split(/[.,]| aber | sondern | doch | deshalb | daher | darum | weil | deswegen | sodass | also | nur /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
   const activities: ActivityEntry[] = []; const durStated: boolean[] = []; const timeStated: boolean[] = [];
   const seen = new Set<string>();
+  // Kontext läuft über den ganzen Text: „gestern …“ gilt, bis „heute/jetzt“ kommt; „meine Mutter hat …“ gilt, bis wieder „ich …“ kommt
+  let dayCtx: number | 'skip' = 0; let subjOther = false;
   for (const chunk of chunks) {
     if (NEG_CHUNK.test(chunk) && !/nicht (so|mehr|ganz)/.test(chunk)) continue; // „heute nicht geduscht“, „weder … noch …“
-    if (OTHER.test(chunk) || IRREAL.test(chunk) || LONGAGO.test(chunk)) continue; // andere Personen, Wunsch, länger her
+    if (IRREAL.test(chunk)) continue; // Wunsch/Möglichkeit
+    if (MAYBE.test(chunk) && !PAST.test(chunk)) continue; // „vielleicht gehe ich später noch einkaufen“
     let cursor = 0;
     const clauses = chunk.split(/ und dann | dann | danach | außerdem | und | später | anschließend /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
     for (const cl of clauses) {
+      if (/(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(cl)) dayCtx = -2;
+      else if (PASTDAY.test(cl)) dayCtx = -1;
+      else if (LONGAGO.test(cl)) dayCtx = 'skip';
+      else if (TODAY.test(cl)) dayCtx = 0;
+      const visit = /(zu besuch|besuch gekommen|vorbeigekommen|vorbei gekommen)/.test(cl);
+      if (OTHER.test(cl)) subjOther = true; else if (ME.test(cl)) subjOther = false;
+      if (dayCtx === 'skip' || (subjOther && !visit)) continue; // länger her / andere Person
       if ((FUTURE.test(cl) || TOMORROW.test(cl)) && !PAST.test(cl)) continue;
-      const shift = /(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(cl) || /(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(chunk) ? -2 : PASTDAY.test(cl) || PASTDAY.test(chunk) ? -1 : 0;
+      if (MAYBE.test(cl) && !PAST.test(cl)) continue;
+      const shift = dayCtx;
       const found: { id: string; idx: number }[] = []; const taken: [number, number][] = [];
       for (const t of data.types.filter(t => t.custom && t.name.length > 2)) { const i = cl.indexOf(t.name.toLowerCase()); if (i >= 0) { found.push({ id: t.id, idx: i }); taken.push([i, i + t.name.length]); } }
       for (const [id, re] of ACT) {
@@ -188,7 +209,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
       if (found.length > 1 && durAll !== undefined && dm) {
         let best = Infinity; found.forEach((f, i) => { const d = f.idx >= dm.index ? f.idx - dm.index : (dm.index - f.idx) * 1.5; if (d < best) { best = d; durOwner = i; } });
       }
-      const atCl = timeOf(cl, now, shift); const at = atCl ?? timeOf(chunk, now, shift) ?? (shift ? (() => { const t = new Date(now); t.setDate(t.getDate() + shift); t.setHours(12, 0, 0, 0); return t.getTime(); })() : undefined);
+      const atCl = timeOf(cl, now, shift); const at = atCl ?? (shift === 0 ? timeOf(chunk, now, 0) : undefined) ?? (shift ? (() => { const t = new Date(now); t.setDate(t.getDate() + shift); t.setHours(12, 0, 0, 0); return t.getTime(); })() : undefined);
       found.forEach((f, fi) => {
         const durSaid = fi === durOwner ? durAll : undefined;
         const t = typeMap.get(f.id) as ActivityType;
@@ -205,7 +226,7 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
         const temp = cl.match(/(\d{2}) ?grad/); if (temp) e.tempC = Number(temp[1]);
         if (found.length === 1) { const heavy = /(sehr|total|mega|richtig) anstrengend/.test(cl) ? 9 : /anstrengend/.test(cl) ? 7 : /(locker|entspannt|easy)/.test(cl) && f.id !== 'gaming-entspannt' ? 3 : undefined; if (heavy !== undefined) e.energyCost = heavy; }
         activities.push(e); durStated.push(durSaid !== undefined); timeStated.push(at !== undefined);
-        lines.push(`Aktivität: ${t.name} · ${dur} min · ${position}${at ? ` · ${new Date(start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
+        lines.push(`Aktivität: ${t.name} · ${dur} min · ${position}${at ? ` · ${dayWord(start, now)}${new Date(start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}`);
       });
     }
   }
@@ -310,11 +331,12 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   // ---------- Crash (nur unverneint, nicht in der Zukunft) ----------
   let crash: Crash | undefined;
   const cm = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz').exec(T);
-  const crashOver = /(vorbei|überstanden|vorüber|zu ende|hatte|hatten|war|gewesen|letzte|letzten|gestern|vorgestern|neulich|von letzter|angst vor|nicht crashen|vermeiden)/.test(T);
+  const crashOver = /(vorbei|überstanden|vorüber|zu ende|gewesen|letzte|letzten|gestern|vorgestern|neulich|von letzter|angst vor|nicht crashen|vermeiden)/.test(T) || (/(?<![a-zäöüß])(hatte|hatten|war)(?![a-zäöüß])/.test(T) && !/(?<![a-zäöüß])heute(?![a-zäöüß])/.test(T));
   if (cm && cm.index !== undefined && !masked.has(wordIndex(T, cm.index)) && !crashOver && !negatedAt(WS, wordIndex(T, cm.index), 3) && !FUTURE.test(T.slice(Math.max(0, cm.index - 25), cm.index)) && !IRREAL.test(T)) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
-    crash = { id: uid(), start: now, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
-    lines.push(`Crash ab jetzt · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
+    const cStart = Math.min(now, timeOf(T, now, 0) ?? now);
+    crash = { id: uid(), start: cStart, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
+    lines.push(`Crash ab ${cStart < now - 30 * 60000 ? new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
   }
   return { activities, durStated, timeStated, checkin: ckUsed ? ck : undefined, crash, lines, warnings, understood: activities.length > 0 || ckUsed || !!crash };
 }
