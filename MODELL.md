@@ -141,3 +141,11 @@ Alle Daten liegen ausschließlich lokal in deinem Browser (IndexedDB) auf diesem
 - **Verständnis**: Was du sagst, wertet die App regelbasiert auf deinem Gerät aus: Aktivitäten, Dauer, Tageszeit, Symptome 0–10 oder „leicht/stark“, Schlaf, Puls, SpO₂, Trinken, Trigger und Crash. Sätze in der Zukunft („ich will gleich duschen“) oder verneinte Aussagen werden nicht als Aktivität eingetragen.
 - **Datenschutz**: Die Spracherkennung von Chrome schickt das Gesprochene zur Erkennung an Google. Deshalb ist sie erst nach deiner ausdrücklichen Zustimmung aktiv (Einstellungen → Sprachmodus). Deine gespeicherten Daten verlassen das Gerät nicht. Ohne Zustimmung kannst du tippen oder das Diktat deiner Tastatur nutzen. Die Fragen liest die Sprachausgabe deines Handys vor.
 - **Sicherheit**: Nennst du Warnzeichen (z. B. starke Brustschmerzen, keine Luft), speichert die App nicht automatisch. Stattdessen zeigt sie sofort den Hinweis auf den Notruf 112.
+
+## Google Kalender
+
+Wenn du es einrichtest (Einstellungen → Google Kalender), liest POTS Compass deine Termine der nächsten 5 Wochen aus Google. Die App hat dabei nur Leserechte, Gesundheitsdaten werden nicht an Google übertragen.
+
+- **Art und Belastung**: Die App erkennt die Art des Termins am Titel und Ort, zum Beispiel Arzt, Praxis oder MVZ → Arzttermin (medizinisch notwendig), Jobcenter oder Krankenkasse → Behördentermin, Betreuung → Betreuungstermin, Rewe → Einkauf. Daraus nimmt sie die passende Vorlage für Anfahrt, Wartezeit und Sitz- bzw. Stehanteil. Dauer und Uhrzeit kommen aus Google. Bei „zuhause/online/Telefon“ rechnet sie ohne Anfahrt.
+- **Abgleich**: Neue Termine werden übernommen, geänderte aktualisiert, in Google gelöschte zukünftige Termine entfernt. Hast du die Belastungsangaben eines Termins angepasst, bleiben diese erhalten. Nur Zeit und Titel werden aktualisiert.
+- **Aktualisieren**: Google verlangt für jeden Zugriff eine kurze Bestätigung durch Antippen. Deshalb zeigt die App „Aktualisieren“ im Kalender und auf dem Dashboard, sobald der letzte Abgleich älter als 6 Stunden ist.

@@ -132,6 +132,11 @@ export interface CalEvent {
   aftereffect: number; // 0–3 erwartete Nachwirkungen
   medical: boolean; // medizinisch notwendig
   status: 'geplant' | 'erledigt' | 'erfasst' | 'abgesagt';
+  source?: 'google'; // aus Google Kalender übernommen
+  extId?: string; // Google-Ereignis-ID
+  calName?: string;
+  edited?: boolean; // Belastungsangaben von dir angepasst → beim Abgleich behalten
+  allDay?: boolean;
   typeId?: string;
   note?: string;
 }
@@ -181,6 +186,11 @@ export interface Settings {
   lastLearn?: string;
   voiceConsent?: boolean;
   voicePause?: number; // Sekunden Stille bis zur Auswertung, 0 = nur per Knopf
+  gcalClientId?: string;
+  gcalEnabled?: boolean;
+  gcalCalendars?: string[]; // ausgewählte Kalender-IDs (leer = alle eigenen)
+  gcalLastSync?: number;
+  gcalAllDay?: boolean; // ganztägige Termine übernehmen
   backupDays: number;
   onboarded: boolean;
   dismissedWarnings: string[];

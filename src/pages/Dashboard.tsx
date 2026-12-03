@@ -6,6 +6,7 @@ import { earlyWarnings, recommendations } from '../model/advice';
 import { eventCounts, eventLP, lpLevel } from '../model/load';
 import { fmtTime, relDay, round, wd, fmtDate, isNum } from '../util';
 import { symLabel, trigLabel } from '../catalog';
+import { GcalRefresh } from './GoogleCal';
 
 export function Dashboard({ go, quick }: { go: (p: string) => void; quick: (k: string) => void }) {
   const { data, r, ins, now } = useStore();
@@ -86,6 +87,7 @@ export function Dashboard({ go, quick }: { go: (p: string) => void; quick: (k: s
       </Card>
 
       <Card title="Anstehende Termine" right={<button className="link" onClick={() => go('kalender')}>Kalender</button>}>
+        <GcalRefresh compact />
         {upcoming.length ? upcoming.map(e => { const lp = eventLP(e, data.types); const lv = lpLevel(lp, cap); return (
           <div key={e.id} className="row between item"><div><b>{e.title}</b><div className="muted tiny">{relDay(e.start, now)} {fmtTime(e.start)} · {e.kind}</div></div><span className="pill" style={{ borderColor: COLORS[lv.color], color: COLORS[lv.color] }}>{lv.label} · {round(lp)} BP</span></div>
         ); }) : <div className="muted">Keine Termine geplant.</div>}

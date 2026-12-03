@@ -9,6 +9,7 @@ import { typeLoad } from '../model/load';
 import { STORES } from '../db';
 import { dayKey, fmtDateY, fmtDT, round, uid } from '../util';
 import { ModelDoc } from './ModelDoc';
+import { GoogleCalCard } from './GoogleCal';
 
 function download(name: string, text: string, mime: string) {
   const b = new Blob([text], { type: mime }); const u = URL.createObjectURL(b);
@@ -77,6 +78,7 @@ export function Settings() {
         <p className="muted tiny">So lange darfst du beim Sprechen schweigen, bevor die App auswertet. Bei kurzen Nachfragen im Tagesrückblick wartet sie höchstens 3,5 s. Du kannst jederzeit aufs Mikrofon tippen, um fertig zu sein.</p>
         <p className="muted tiny">Schnellstart: App-Symbol lange drücken → „Sprechen“. Oder „Hey Google, öffne POTS Compass“ und oben auf das Mikrofon tippen.</p>
       </Card>
+      <GoogleCalCard />
       <Card title="Check-in">
         <div className="label">Kernsymptome (im 30-Sekunden-Check-in)</div>
         <Chips multi options={SYMPTOMS.map(x => x.key)} value={s.coreSymptoms} onChange={v => v.length && setSettings({ coreSymptoms: v })} labels={Object.fromEntries(SYMPTOMS.map(x => [x.key, x.label]))} />
@@ -126,7 +128,7 @@ export function Settings() {
         <Btn small onClick={async () => { if (!med.name.trim()) return; await save('meds', med); setMed({ id: uid(), ts: Date.now(), name: '', change: '' }); toast('Gespeichert'); }}>Hinzufügen</Btn>
       </Card>
       <Card title="Daten & Backup">
-        <p className="small">Alle Daten bleiben auf diesem Gerät (IndexedDB). Es werden keine Daten an externe Dienste übertragen. {s.lastBackup ? `Letztes Backup: ${fmtDateY(s.lastBackup)}.` : 'Noch kein Backup.'}</p>
+        <p className="small">Alle Daten bleiben auf diesem Gerät (IndexedDB). Ohne deine Zustimmung wird nichts an externe Dienste übertragen. Ausnahmen nur, wenn du sie einschaltest: Spracherkennung (das Gesprochene geht zur Erkennung an Google) und Google Kalender (Termine werden nur gelesen). {s.lastBackup ? `Letztes Backup: ${fmtDateY(s.lastBackup)}.` : 'Noch kein Backup.'}</p>
         <div className="row gap wrap"><Btn onClick={exportJSON}>Backup (JSON) speichern</Btn><Btn kind="soft" onClick={() => file.current?.click()}>Backup einspielen</Btn></div>
         <input ref={file} type="file" accept="application/json,.json" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importJSON(f); e.target.value = ''; }} />
         <div className="label">CSV-Export (z. B. für Tabellen oder Arzttermine)</div>

@@ -5,6 +5,7 @@ import { Btn, Card, Chips, COLORS, Details, Empty, Num, Scale, Sheet, Tabs, Text
 import { EVENT_KINDS, EVENT_TEMPLATES } from '../catalog';
 import { eventCounts, eventLP, eventSegments, lpLevel } from '../model/load';
 import { run, riskColor } from '../model/engine';
+import { GcalRefresh } from './GoogleCal';
 import { addDays, dayKey, dayStart, DAY, fmtMin, fmtTime, fromLocalInput, monthName, relDay, round, toLocalInput, uid, wd, wdLong, fmtDate } from '../util';
 
 function newEvent(kind: EventKind, start: number): CalEvent {
@@ -43,7 +44,8 @@ export function EventForm({ ev0, onDone }: { ev0: CalEvent; onDone: () => void }
   const lv = lpLevel(lp, data.settings.baseCapacity);
   const isNew = !data.events.some(x => x.id === e.id);
   return (
-    <form onSubmit={async x => { x.preventDefault(); await save('events', e); toast('Termin gespeichert'); onDone(); }}>
+    <form onSubmit={async x => { x.preventDefault(); const changed = e.source === 'google' && ['durationMin', 'travelMin', 'walkMin', 'stairs', 'waitMin', 'sitMin', 'standMin', 'phys', 'cog', 'emo', 'breaksPossible', 'aftereffect', 'medical', 'kind'].some(k => (e as any)[k] !== (ev0 as any)[k]); await save('events', changed ? { ...e, edited: true } : e); toast('Termin gespeichert'); onDone(); }}>
+      {e.source === 'google' && <div className="alert info small">Aus Google Kalender ({e.calName}). Zeit und Titel kommen von Google; deine Anpassungen der Belastung bleiben beim nächsten Abgleich erhalten.</div>}
       {isNew && <><div className="label">Art</div><Chips options={EVENT_KINDS} value={e.kind} onChange={(k: EventKind) => k && setE(x => ({ ...x, ...EVENT_TEMPLATES[k], kind: k, title: x.title === x.kind || !x.title ? k : x.title }))} /></>}
       <Text label="Titel" value={e.title} onChange={v => set({ title: v })} />
       <label className="field"><span>Beginn</span><input type="datetime-local" value={toLocalInput(e.start)} onChange={x => set({ start: fromLocalInput(x.target.value) })} /></label>
@@ -109,7 +111,7 @@ export function Calendar() {
     return (
       <Card title={`${wdLong(t)}, ${fmtDate(t)}`} right={rk && (f || d?.hasData) ? <span className="pill" style={{ borderColor: COLORS[rk.color], color: COLORS[rk.color] }}>Risiko {rk.color === 'grey' ? '–' : rk.index}{rk.future ? ` ±${rk.uncertainty}` : ''}</span> : null}>
         {d && (f || d.hasData) ? <div className="muted small">{f ? 'Prognose' : 'Verlauf'}: Energie morgens {round(d.eMorning)} · Belastung {round(d.lp)} / {round(d.capacity)} BP</div> : t < dayStart(now) ? <div className="muted small">Für diesen Tag gibt es keine Einträge.</div> : null}
-        {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}</div></div><span className="pill">{round(eventLP(e, data.types))} BP</span></button>)}
+        {evs.map(e => <button key={e.id} className="row between item btn-row" onClick={() => setEdit(e)}><div><b className={e.status === 'abgesagt' ? 'strike' : ''}>{e.title}</b><div className="muted tiny">{fmtTime(e.start)} · {e.kind}{e.medical ? ' · medizinisch' : ''} · {e.status}{e.source === 'google' ? ' · Google' : ''}</div></div><span className="pill">{round(eventLP(e, data.types))} BP</span></button>)}
         {acts.length > 0 && <Details summary={`${acts.length} erfasste Aktivitäten`}>{acts.map(a => <div key={a.id} className="row between small"><span>{fmtTime(a.start)} {a.name}</span><span className="muted">{fmtMin(a.durationMin)}</span></div>)}</Details>}
         {!evs.length && !acts.length && t >= dayStart(now) && <div className="muted small">Keine Termine.</div>}
         {t >= dayStart(now) && <Btn small kind="soft" onClick={() => add(t)}>+ Termin</Btn>}
@@ -122,6 +124,7 @@ export function Calendar() {
   const weekStart = addDays(dayStart(sel), -((new Date(sel).getDay() + 6) % 7));
   return (
     <div className="page">
+      <GcalRefresh />
       <Tabs tabs={[{ key: 'tag', label: 'Tag' }, { key: 'woche', label: 'Woche' }, { key: 'monat', label: 'Monat' }]} value={view} onChange={setView} />
       <div className="row between nav-row">
         <button className="link" onClick={() => setSel(view === 'monat' ? new Date(new Date(sel).setMonth(new Date(sel).getMonth() - 1)).getTime() : addDays(sel, view === 'woche' ? -7 : -1))}>‹ zurück</button>
