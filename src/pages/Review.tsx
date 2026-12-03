@@ -16,7 +16,7 @@ function speak(text: string): Promise<void> {
     try {
       ss.cancel();
       const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; u.rate = 1.0;
-      const v = ss.getVoices().find(x => x.lang?.toLowerCase().startsWith('de')); if (v) u.voice = v;
+      const de = ss.getVoices().filter(x => x.lang?.toLowerCase().startsWith('de')); const v = de.find(x => x.localService) || de[0]; if (v) u.voice = v; // bevorzugt Stimme auf dem Gerät
       let done = false; const fin = () => { if (!done) { done = true; res(); } };
       u.onend = fin; u.onerror = fin;
       setTimeout(fin, text.length * 80 + 2500); // Sicherheitsnetz, falls onend nicht kommt
@@ -72,7 +72,7 @@ function nextQuestion(acc: Acc, asked: Set<string>, data: Data, now: number): Q 
       const before = Object.keys(acc.checkin.symptoms).length; merge(acc, parseSpeech(a, d, now), false);
       const named = Object.keys(acc.checkin.symptoms).length > before;
       const nums = numbersIn(a, 10);
-      if (!named && nums.length) g.forEach((s, i) => { const v = nums[Math.min(i, nums.length - 1)]; if (v !== undefined && (i < nums.length || nums.length === 1)) acc.checkin.symptoms[s] = v; });
+      if (!named && nums.length) g.forEach((s, i) => { if (i < nums.length) acc.checkin.symptoms[s] = nums[i]; }); // eine einzelne Zahl gilt nur für das erste Symptom, nach dem Rest wird erneut gefragt
       else if (!named && /(alles gut|gar nicht|nichts|keine|kaum)/i.test(a)) g.forEach(s => { acc.checkin.symptoms[s] = /kaum/i.test(a) ? 1 : 0; });
     } });
   });
@@ -114,7 +114,13 @@ function summaryLines(acc: Acc): string[] {
 
 export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => void; onQuick: () => void }) {
   const { data, saveMany, setSettings, now } = useStore();
-  const [phase, setPhase] = useState<'consent' | 'talk' | 'summary'>(data.settings.voiceConsent && speechSupported() ? 'talk' : 'consent');
+  const consent = data.settings.voiceConsent;
+  const [phase, setPhase] = useState<'consent' | 'talk' | 'summary'>(consent === true && speechSupported() ? 'talk' : consent === false || !speechSupported() ? 'talk' : 'consent');
+  // Spracherkennung nur mit ausdrücklicher Zustimmung – sonst wird ausschließlich getippt
+  const voiceOn = useRef(consent === true && speechSupported());
+  const ended = useRef(false); const pending = useRef<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
   const [log, setLog] = useState<{ who: 'app' | 'ich'; text: string }[]>([]);
   const [status, setStatus] = useState<'spricht' | 'hoert' | 'denkt' | 'wartet'>('denkt');
   const [interim, setInterim] = useState('');
@@ -129,7 +135,12 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
   useEffect(() => { chatRef.current?.scrollTo({ top: 99999, behavior: 'smooth' }); }, [log, interim]);
   useEffect(() => () => { alive.current = false; try { recRef.current?.abort(); } catch { /* */ } try { (window as any).speechSynthesis?.cancel(); } catch { /* */ } }, []);
 
-  const finish = () => { schedule(acc.current, data, Date.now()); setPhase('summary'); setLeft(5); try { recRef.current?.abort(); } catch { /* */ } speak('Danke! Hier ist deine Zusammenfassung.'); };
+  const finish = (msg = 'Danke! Hier ist deine Zusammenfassung.') => {
+    if (ended.current) return; ended.current = true;
+    try { recRef.current?.abort(); } catch { /* */ }
+    if (waitTyped.current) { const w = waitTyped.current; waitTyped.current = null; w(''); }
+    schedule(acc.current, data, Date.now()); setPhase('summary'); setLeft(5); speak(msg);
+  };
 
   // Antwort auf aktuelle Frage verarbeiten
   const answer = (text: string) => {
@@ -142,32 +153,52 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
     return 'next';
   };
 
+  const stop = () => !alive.current || ended.current;
+  const waitForTyped = () => new Promise<string>(r => { waitTyped.current = r; });
   const loop = async () => {
-    while (alive.current) {
+    while (!stop()) {
       const q = nextQuestion(acc.current, asked.current, data, now);
       if (!q) { finish(); return; }
-      current.current = q;
+      current.current = q; pending.current = null;
       setLog(l => [...l, { who: 'app', text: q.text }]); setStatus('spricht'); setInterim('');
-      await speak(q.text); if (!alive.current) return;
-      setStatus('hoert');
-      let text = '';
-      try {
-        text = await Promise.race([listenOnce(setInterim, recRef), new Promise<string>(r => { waitTyped.current = r; })]);
-      } catch { setStatus('wartet'); text = await new Promise<string>(r => { waitTyped.current = r; }); }
-      waitTyped.current = null; try { recRef.current?.abort(); } catch { /* */ }
-      if (!alive.current) return;
-      if (!text) { setStatus('wartet'); text = await new Promise<string>(r => { waitTyped.current = r; }); waitTyped.current = null; }
-      setStatus('denkt'); force(x => x + 1);
-      if (answer(text) === 'end') { finish(); return; }
+      await speak(q.text); if (stop()) return;
+      let text = pending.current ?? '';
+      if (!pending.current) {
+        if (voiceOn.current) {
+          setStatus('hoert');
+          try { text = await Promise.race([listenOnce(setInterim, recRef), waitForTyped()]); }
+          catch (e: any) {
+            const m: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome das Mikrofon für diese Seite erlauben – oder tippe deine Antwort.', network: 'Die Spracherkennung braucht Internet. Du kannst die Antwort tippen.', nosupport: 'Spracherkennung nicht verfügbar. Bitte tippe deine Antwort.' };
+            setErr(m[e?.message] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib deine Antwort.');
+            if (e?.message === 'not-allowed' || e?.message === 'nosupport') voiceOn.current = false;
+            setStatus('wartet'); text = await waitForTyped();
+          }
+          waitTyped.current = null; try { recRef.current?.abort(); } catch { /* */ }
+          if (stop()) return;
+          if (!text) { setStatus('wartet'); text = await waitForTyped(); waitTyped.current = null; }
+        } else { setStatus('wartet'); text = await waitForTyped(); waitTyped.current = null; }
+      }
+      if (stop()) return;
+      setErr(null); setStatus('denkt'); force(x => x + 1);
+      const res = answer(text);
+      // Warnzeichen: sofort Hinweis statt weiterer Fragen
+      if (acc.current.warnings.length) { finish('Du hast Warnzeichen genannt. Bei akuten, schweren Beschwerden ruf bitte sofort den Notruf eins eins zwei.'); return; }
+      if (res === 'end') { finish(); return; }
     }
   };
   const startedRef = useRef(false);
   useEffect(() => { if (phase === 'talk' && !startedRef.current) { startedRef.current = true; loop(); } }, [phase]); // eslint-disable-line
 
-  const submit = (t: string) => { if (waitTyped.current) { waitTyped.current(t); setTyped(''); } };
+  const submit = (t: string) => {
+    if (waitTyped.current) { const w = waitTyped.current; waitTyped.current = null; w(t); setTyped(''); return; }
+    // während des Vorlesens: Antwort/Überspringen vormerken und Vorlesen abbrechen
+    if (status === 'spricht') { pending.current = t; setTyped(''); try { (window as any).speechSynthesis?.cancel(); } catch { /* */ } }
+  };
   const retryListen = async () => {
-    setStatus('hoert');
-    try { const t = await listenOnce(setInterim, recRef); if (t) submit(t); else setStatus('wartet'); } catch { setStatus('wartet'); }
+    if (!voiceOn.current) return;
+    setStatus('hoert'); setErr(null);
+    try { const t = await listenOnce(setInterim, recRef); if (t) submit(t); else setStatus('wartet'); }
+    catch (e: any) { setErr(e?.message === 'not-allowed' ? 'Kein Zugriff aufs Mikrofon – bitte in Chrome erlauben oder tippen.' : e?.message === 'network' ? 'Kein Internet für die Spracherkennung – bitte tippen.' : 'Hat nicht geklappt – bitte noch einmal oder tippen.'); setStatus('wartet'); }
   };
 
   const save = async () => {
@@ -180,18 +211,18 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
     onDone(saved);
   };
   useEffect(() => {
-    if (phase !== 'summary' || acc.current.warnings.length) return;
+    if (phase !== 'summary' || paused || acc.current.warnings.length) return;
     if (left <= 0) { save(); return; }
     const h = setTimeout(() => setLeft(l => l - 1), 1000); return () => clearTimeout(h);
-  }, [phase, left]); // eslint-disable-line
+  }, [phase, left, paused]); // eslint-disable-line
 
   if (phase === 'consent') return (
     <div className="voice">
       {speechSupported() ? <>
         <p>Für den Tagesrückblick nutzt POTS Compass die Spracherkennung von Chrome. Dabei wird <b>nur das Gesprochene</b> zur Erkennung an Google übertragen. Deine gespeicherten Daten bleiben auf dem Gerät. Die Fragen liest dein Handy selbst vor.</p>
-        <Btn full onClick={async () => { await setSettings({ voiceConsent: true }); setPhase('talk'); }}>Zustimmen und starten</Btn>
+        <Btn full onClick={async () => { voiceOn.current = true; await setSettings({ voiceConsent: true }); setPhase('talk'); }}>Zustimmen und starten</Btn>
       </> : <p className="muted small">Dein Browser unterstützt keine Spracherkennung. Du kannst die Fragen trotzdem per Tippen beantworten.</p>}
-      <Btn full kind="ghost" onClick={() => setPhase('talk')}>Fragen per Tippen beantworten</Btn>
+      <Btn full kind="ghost" onClick={async () => { voiceOn.current = false; if (speechSupported()) await setSettings({ voiceConsent: false }); setPhase('talk'); }}>Fragen per Tippen beantworten</Btn>
     </div>
   );
 
@@ -203,15 +234,15 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
         {!a.activities.length && !lines.length && <p className="muted">Ich habe leider nichts Auswertbares verstanden.</p>}
         {a.activities.map((x, i) => (
           <div key={x.id} className="row between item"><span>{fmtTime(x.start)} {x.name} · {fmtMin(x.durationMin)} · {x.position}</span>
-            <button className="link danger" aria-label={`${x.name} entfernen`} onClick={() => { a.activities.splice(i, 1); a.durStated.splice(i, 1); a.timeStated.splice(i, 1); setLeft(99); force(n => n + 1); }}>✕</button></div>
+            <button className="link danger" aria-label={`${x.name} entfernen`} onClick={() => { a.activities.splice(i, 1); a.durStated.splice(i, 1); a.timeStated.splice(i, 1); setPaused(true); force(n => n + 1); }}>✕</button></div>
         ))}
         {lines.map((l, i) => <div key={i} className="small">{l}</div>)}
         {a.warnings.length > 0 && <div className="alert notfall"><div>Du hast Warnzeichen genannt ({a.warnings.join(', ')}). Bei akuten, schweren Beschwerden ruf bitte sofort den <b>Notruf 112</b>.</div><a className="btn danger small" href="tel:112">112 anrufen</a></div>}
         <div className="row gap">
-          <Btn full onClick={save} disabled={!a.activities.length && !lines.length}>{a.warnings.length || left > 5 ? 'Speichern' : `Speichern (${left})`}</Btn>
+          <Btn full onClick={save} disabled={!a.activities.length && !lines.length}>{a.warnings.length || paused ? 'Speichern' : `Speichern (${left})`}</Btn>
           <Btn kind="ghost" onClick={() => onDone(null)}>Verwerfen</Btn>
         </div>
-        {!a.warnings.length && left <= 5 && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
+        {!a.warnings.length && !paused && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
         <p className="muted tiny">Aktivitäten ohne genannte Uhrzeit verteilt die App in der erzählten Reihenfolge über den Tag. Alles lässt sich später unter Aktivitäten bzw. Symptome → Verlauf ändern.</p>
       </div>
     );
@@ -225,8 +256,10 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
       </div>
       <div className="center">
         {status === 'hoert' ? <button className="mic on" aria-label="Zuhören beenden" onClick={() => { try { recRef.current?.stop(); } catch { /* */ } }}><MicIcon /></button>
-          : status === 'wartet' && speechSupported() && data.settings.voiceConsent ? <button className="mic" aria-label="Antworten" onClick={retryListen}><MicIcon /></button> : null}
-        <div className="muted small">{status === 'spricht' ? 'liest vor …' : status === 'hoert' ? 'Ich höre zu …' : status === 'wartet' ? 'Tippe aufs Mikrofon oder schreib deine Antwort.' : ''}</div>
+          : status === 'wartet' && voiceOn.current ? <button className="mic" aria-label="Antworten" onClick={retryListen}><MicIcon /></button> : null}
+        <div className="muted small">{status === 'spricht' ? 'liest vor …' : status === 'hoert' ? 'Ich höre zu …' : status === 'wartet' ? (voiceOn.current ? 'Tippe aufs Mikrofon oder schreib deine Antwort.' : 'Schreib deine Antwort (oder nutze das Mikrofon deiner Tastatur).') : ''}</div>
+        {err && <div className="alert abklaeren small">{err}</div>}
+        {!voiceOn.current && speechSupported() && consent === false && <button className="link" onClick={async () => { await setSettings({ voiceConsent: true }); voiceOn.current = true; force(x => x + 1); }}>Spracherkennung doch erlauben</button>}
       </div>
       <div className="row gap">
         <input className="search" placeholder="Antwort tippen …" value={typed} onChange={e => setTyped(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && typed.trim()) submit(typed.trim()); }} />
@@ -234,7 +267,7 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
       </div>
       <div className="row gap wrap">
         <Btn small kind="soft" onClick={() => { try { recRef.current?.abort(); } catch { /* */ } submit('überspringen'); }}>Überspringen</Btn>
-        <Btn small kind="soft" onClick={() => { try { recRef.current?.abort(); (window as any).speechSynthesis?.cancel(); } catch { /* */ } if (waitTyped.current) submit('fertig'); else finish(); }}>Fertig</Btn>
+        <Btn small kind="soft" onClick={() => { try { (window as any).speechSynthesis?.cancel(); } catch { /* */ } finish(); }}>Fertig</Btn>
         <button className="link" onClick={onQuick}>Nur kurz etwas sagen</button>
       </div>
       <p className="muted tiny">Sag „überspringen“, um eine Frage auszulassen, oder „fertig“, um zur Zusammenfassung zu kommen.</p>

@@ -14,7 +14,8 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
   const { data, saveMany, setSettings, now } = useStore();
   const consent = !!data.settings.voiceConsent;
   const supported = speechSupported();
-  const [phase, setPhase] = useState<Phase>(() => (!supported ? 'edit' : !consent ? 'consent' : 'listening'));
+  const declined = data.settings.voiceConsent === false;
+  const [phase, setPhase] = useState<Phase>(() => (!supported || declined ? 'edit' : !consent ? 'consent' : 'listening'));
   const [text, setText] = useState('');
   const [interim, setInterim] = useState('');
   const [res, setRes] = useState<ParseResult | null>(null);
@@ -79,7 +80,7 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
       <p>Für den Sprachmodus nutzt POTS Compass die Spracherkennung von Chrome. Dabei wird <b>nur der gesprochene Satz</b> zur Erkennung an Google übertragen. Deine gespeicherten Gesundheitsdaten bleiben auf diesem Gerät.</p>
       <p className="muted small">Ohne Zustimmung kannst du trotzdem tippen oder mit dem Mikrofon deiner Tastatur diktieren – die App versteht den Text genauso.</p>
       <Btn full onClick={async () => { await setSettings({ voiceConsent: true }); listen(); }}>Zustimmen und sprechen</Btn>
-      <Btn full kind="ghost" onClick={() => setPhase('edit')}>Lieber tippen</Btn>
+      <Btn full kind="ghost" onClick={async () => { await setSettings({ voiceConsent: false }); setPhase('edit'); }}>Lieber tippen</Btn>
     </div>
   );
 
