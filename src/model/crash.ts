@@ -15,7 +15,7 @@ export function detectCrashes(data: Data, r: EngineResult): { create: Crash[]; u
   const create: Crash[] = []; const update: Crash[] = [];
   const pendingAuto = data.crashes.filter(c => c.auto && c.status === 'erkannt' && c.start >= r.start + DAY); // nur innerhalb des Rechenfensters
   // Erst erkennen, wenn dein persönliches Normalniveau bekannt ist (≥ 5 Tage mit Check-ins) – sonst Fehlalarme
-  if (!r.symBaselineKnown) return { create, update, remove: pendingAuto.map(c => c.id) };
+  if (!r.symBaselineKnown) return { create, update, remove: [] }; // ohne Normalniveau nichts neu erkennen, aber auch nichts löschen
   const matched = new Set<string>();
   const base = r.symBaseline;
   const thr = Math.max(5, base + 2.5);
