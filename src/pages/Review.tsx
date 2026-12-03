@@ -7,6 +7,7 @@ import { dayWord, durationIn, isEnd, isSkip, litersIn, numbersIn, parseSpeech, y
 import { symLabel, trigLabel } from '../catalog';
 import { dayStart, fmtMin, fmtTime, HOUR, uid } from '../util';
 import { MicIcon, Saved, speechSupported } from './Voice';
+import { pauseMs, startDictation } from '../ui/dictation';
 
 // ---------- Sprachausgabe & -erkennung ----------
 function speak(text: string): Promise<void> {
@@ -24,17 +25,16 @@ function speak(text: string): Promise<void> {
     } catch { res(); }
   });
 }
-function listenOnce(onInterim: (t: string) => void, recRef: React.MutableRefObject<any>): Promise<string> {
+function listenOnce(onInterim: (t: string) => void, recRef: React.MutableRefObject<any>, silenceMs: number): Promise<string> {
   return new Promise((res, rej) => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return rej(new Error('nosupport'));
-    const rec = new SR(); recRef.current = rec;
-    rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false;
-    let fin = '';
-    rec.onresult = (e: any) => { let f = '', i = ''; for (let k = 0; k < e.results.length; k++) { const r = e.results[k]; if (r.isFinal) f += r[0].transcript + ' '; else i += r[0].transcript; } fin = f; onInterim((f + i).trim()); };
-    rec.onerror = (e: any) => { if (e.error === 'no-speech' || e.error === 'aborted') return; rej(new Error(e.error)); };
-    rec.onend = () => res(fin.trim());
-    try { rec.start(); } catch (e) { rej(e as Error); }
+    if (!speechSupported()) return rej(new Error('nosupport'));
+    let failed = false;
+    recRef.current = startDictation({
+      silenceMs,
+      onText: (f, i) => onInterim((f + ' ' + i).trim()),
+      onError: code => { failed = true; rej(new Error(code)); },
+      onEnd: f => { if (!failed) res(f.trim()); },
+    });
   });
 }
 
@@ -166,7 +166,10 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
       if (!pending.current) {
         if (voiceOn.current) {
           setStatus('hoert');
-          try { text = await Promise.race([listenOnce(setInterim, recRef), waitForTyped()]); }
+          const p = data.settings.voicePause ?? 6;
+          const long = q.key === 'intro' || q.key === 'mehr' || q.key === 'trig';
+          const silence = p === 0 ? Infinity : long ? pauseMs(p) : Math.min(pauseMs(p), 3500);
+          try { text = await Promise.race([listenOnce(setInterim, recRef, silence), waitForTyped()]); }
           catch (e: any) {
             const m: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome das Mikrofon für diese Seite erlauben – oder tippe deine Antwort.', network: 'Die Spracherkennung braucht Internet. Du kannst die Antwort tippen.', nosupport: 'Spracherkennung nicht verfügbar. Bitte tippe deine Antwort.' };
             setErr(m[e?.message] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib deine Antwort.');
@@ -197,7 +200,7 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
   const retryListen = async () => {
     if (!voiceOn.current) return;
     setStatus('hoert'); setErr(null);
-    try { const t = await listenOnce(setInterim, recRef); if (t) submit(t); else setStatus('wartet'); }
+    try { const p = data.settings.voicePause ?? 6; const t = await listenOnce(setInterim, recRef, p === 0 ? Infinity : pauseMs(p)); if (t) submit(t); else setStatus('wartet'); }
     catch (e: any) { setErr(e?.message === 'not-allowed' ? 'Kein Zugriff aufs Mikrofon – bitte in Chrome erlauben oder tippen.' : e?.message === 'network' ? 'Kein Internet für die Spracherkennung – bitte tippen.' : 'Hat nicht geklappt – bitte noch einmal oder tippen.'); setStatus('wartet'); }
   };
 
@@ -255,9 +258,9 @@ export function ReviewPanel({ onDone, onQuick }: { onDone: (s: Saved | null) => 
         {status === 'hoert' && interim && <div className="bubble ich muted">{interim}</div>}
       </div>
       <div className="center">
-        {status === 'hoert' ? <button className="mic on" aria-label="Zuhören beenden" onClick={() => { try { recRef.current?.stop(); } catch { /* */ } }}><MicIcon /></button>
+        {status === 'hoert' ? <button className="mic on" aria-label="Fertig gesprochen" onClick={() => { try { recRef.current?.stop(); } catch { /* */ } }}><MicIcon /></button>
           : status === 'wartet' && voiceOn.current ? <button className="mic" aria-label="Antworten" onClick={retryListen}><MicIcon /></button> : null}
-        <div className="muted small">{status === 'spricht' ? 'liest vor …' : status === 'hoert' ? 'Ich höre zu …' : status === 'wartet' ? (voiceOn.current ? 'Tippe aufs Mikrofon oder schreib deine Antwort.' : 'Schreib deine Antwort (oder nutze das Mikrofon deiner Tastatur).') : ''}</div>
+        <div className="muted small">{status === 'spricht' ? 'liest vor …' : status === 'hoert' ? ((data.settings.voicePause ?? 6) === 0 ? 'Ich höre zu … tippe aufs Mikrofon, wenn du fertig bist.' : 'Ich höre zu … sprich ruhig mit Pausen, oder tippe aufs Mikrofon, wenn du fertig bist.') : status === 'wartet' ? (voiceOn.current ? 'Tippe aufs Mikrofon oder schreib deine Antwort.' : 'Schreib deine Antwort (oder nutze das Mikrofon deiner Tastatur).') : ''}</div>
         {err && <div className="alert abklaeren small">{err}</div>}
         {!voiceOn.current && speechSupported() && consent === false && <button className="link" onClick={async () => { await setSettings({ voiceConsent: true }); voiceOn.current = true; force(x => x + 1); }}>Spracherkennung doch erlauben</button>}
       </div>

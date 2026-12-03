@@ -72,6 +72,9 @@ export function Settings() {
       </Card>
       <Card title="Sprachmodus">
         <Toggle label="Spracherkennung von Chrome nutzen" hint="Nur der gesprochene Satz wird zur Erkennung an Google übertragen, deine gespeicherten Daten nicht. Ohne Zustimmung kannst du tippen oder mit dem Tastatur-Mikrofon diktieren." value={!!s.voiceConsent} onChange={v => setSettings({ voiceConsent: v })} />
+        <div className="label">Pause, bis ausgewertet wird</div>
+        <Chips options={[3, 6, 10, 15, 0]} value={s.voicePause ?? 6} onChange={v => v !== undefined && setSettings({ voicePause: v })} labels={{ 3: '3 s', 6: '6 s', 10: '10 s', 15: '15 s', 0: 'nur per Knopf' }} />
+        <p className="muted tiny">So lange darfst du beim Sprechen schweigen, bevor die App auswertet. Bei kurzen Nachfragen im Tagesrückblick wartet sie höchstens 3,5 s. Du kannst jederzeit aufs Mikrofon tippen, um fertig zu sein.</p>
         <p className="muted tiny">Schnellstart: App-Symbol lange drücken → „Sprechen“. Oder „Hey Google, öffne POTS Compass“ und oben auf das Mikrofon tippen.</p>
       </Card>
       <Card title="Check-in">

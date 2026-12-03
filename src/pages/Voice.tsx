@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Btn } from '../ui/common';
 import { parseSpeech, ParseResult, VOICE_EXAMPLES } from '../model/voice';
+import { pauseMs, startDictation } from '../ui/dictation';
 import type { StoreName } from '../types';
 
 export type Saved = { store: StoreName; id: string }[];
@@ -31,26 +32,20 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
     if (r.understood) { setLeft(5); setPhase('preview'); } else setPhase('edit');
   };
 
-  const listen = () => {
-    const SR = getSR(); if (!SR) { setPhase('edit'); return; }
+  const ERR: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', 'service-not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', network: 'Spracherkennung braucht Internet. Du kannst stattdessen tippen.', 'audio-capture': 'Kein Mikrofon gefunden.' };
+  const pause = data.settings.voicePause ?? 6;
+  /** Zuhören; mit append wird an den bisherigen Text angehängt („Weitersprechen“). */
+  const listen = (append = false) => {
+    if (!getSR()) { setPhase('edit'); return; }
     try { recRef.current?.abort(); } catch { /* */ }
-    const rec = new SR(); recRef.current = rec;
-    rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-    finalRef.current = ''; setInterim(''); setErr(null); setRes(null); setPhase('listening');
-    rec.onresult = (e: any) => {
-      let fin = '', int = '';
-      for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + ' '; else int += r[0].transcript; }
-      finalRef.current = fin; setInterim((fin + int).trim());
-    };
-    rec.onerror = (e: any) => {
-      const m: Record<string, string> = { 'not-allowed': 'Kein Zugriff aufs Mikrofon. Bitte in Chrome für diese Seite das Mikrofon erlauben.', 'network': 'Spracherkennung braucht Internet. Du kannst stattdessen tippen.', 'no-speech': 'Ich habe nichts gehört. Tippe auf das Mikrofon und versuch es noch einmal.', 'audio-capture': 'Kein Mikrofon gefunden.' };
-      if (e.error !== 'aborted') setErr(m[e.error] || 'Die Spracherkennung hat nicht geklappt.');
-    };
-    rec.onend = () => {
-      const t = (finalRef.current || '').trim();
-      if (t) evaluate(t); else setPhase(p => (p === 'listening' ? 'edit' : p));
-    };
-    try { rec.start(); } catch { setErr('Spracherkennung konnte nicht starten. Tippe auf das Mikrofon.'); setPhase('edit'); }
+    const base = append ? text : '';
+    finalRef.current = base; setInterim(base); setErr(null); setRes(null); setPhase('listening');
+    recRef.current = startDictation({
+      silenceMs: pauseMs(pause), initial: base,
+      onText: (f, i) => { finalRef.current = f; setInterim((f + ' ' + i).trim()); },
+      onError: code => setErr(ERR[code] || 'Die Spracherkennung hat nicht geklappt. Tippe aufs Mikrofon oder schreib.'),
+      onEnd: f => { const t = f.trim(); if (t) evaluate(t); else { setText(base); setPhase('edit'); } },
+    });
   };
 
   useEffect(() => {
@@ -87,8 +82,9 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
   return (
     <div className="voice">
       {phase === 'listening' && <>
-        <button className="mic on" aria-label="Zuhören beenden" onClick={() => { try { recRef.current?.stop(); } catch { /* */ } }}><MicIcon /></button>
+        <button className="mic on" aria-label="Fertig gesprochen" onClick={() => recRef.current?.stop()}><MicIcon /></button>
         <p className="center"><b>Ich höre zu …</b></p>
+        <p className="center muted tiny">{pause === 0 ? 'Tippe aufs Mikrofon, wenn du fertig bist.' : `Sprich ruhig mit Pausen – ausgewertet wird nach ${pause} s Stille oder wenn du aufs Mikrofon tippst.`}</p>
         <p className="center transcript">{interim || <span className="muted">z. B. „{VOICE_EXAMPLES[Math.floor((now / 60000) % VOICE_EXAMPLES.length)]}“</span>}</p>
         {err && <div className="alert abklaeren small">{err}</div>}
       </>}
@@ -100,6 +96,9 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
           <Btn full onClick={save}>{res.warnings.length ? 'Speichern' : `Speichern (${left})`}</Btn>
           <Btn kind="soft" onClick={() => setPhase('edit')}>Ändern</Btn>
         </div>
+        <div className="row gap">
+          <Btn small kind="ghost" onClick={() => listen(true)}>🎙 Weitersprechen</Btn>
+        </div>
         {!res.warnings.length && <div className="countdown"><i style={{ width: `${(left / 5) * 100}%` }} /></div>}
       </>}
       {phase === 'edit' && <>
@@ -110,7 +109,7 @@ export function VoicePanel({ autoStart, onDone, onReview }: { autoStart?: boolea
           <textarea rows={3} value={text} autoFocus placeholder={VOICE_EXAMPLES[0]} onChange={e => setText(e.target.value)} /></label>
         <div className="row gap">
           <Btn full disabled={!text.trim()} onClick={() => evaluate(text)}>Auswerten</Btn>
-          {supported && consent && <button className="mic small" aria-label="Sprechen" onClick={listen}><MicIcon /></button>}
+          {supported && consent && <button className="mic small" aria-label="Sprechen" onClick={() => listen(!!text.trim())}><MicIcon /></button>}
         </div>
         {supported && !consent && <button className="link" onClick={() => setPhase('consent')}>Doch sprechen?</button>}
         <details className="small muted"><summary>Beispiele</summary><ul className="list">{VOICE_EXAMPLES.map(x => <li key={x}>„{x}“</li>)}</ul></details>

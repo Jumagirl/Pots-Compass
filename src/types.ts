@@ -180,6 +180,7 @@ export interface Settings {
   lastBackup?: number;
   lastLearn?: string;
   voiceConsent?: boolean;
+  voicePause?: number; // Sekunden Stille bis zur Auswertung, 0 = nur per Knopf
   backupDays: number;
   onboarded: boolean;
   dismissedWarnings: string[];
