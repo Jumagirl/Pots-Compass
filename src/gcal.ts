@@ -63,7 +63,7 @@ const B = (src: string) => new RegExp('(?<![a-zäöüß])(?:' + src + ')', 'i');
 const NOT_HUMAN = B('tier|tierarzt|tierklinik|tüv|kfz|auto|werkstatt|hund|katze');
 const MED_SRC = '\\S*arzt|\\S*ärzt|heilprakti|medizinisch|praxis|mvz|klinik|krankenhaus|ambulanz|notaufnahme|dr\\.|doktor|sprechstunde|videosprechstunde|tele-?sprechstunde|termin bei dr|' +
   'kardio|neuro|ortho|derma|hautarzt|hautklinik|hno(?![a-zäöüß])|gyn|uro(?![a-zäöüß])|urolog|endokrin|gastro|pneumo|lungenfunktion|spirometrie|rheuma|onko|radiolog|internist|zahn|kieferorth|pzr|' +
-  'tilt|schlaflabor|hebamme|akupunktur|ernährungsberatung|gesundheitsamt|krankschreibung|au abholen|au-bescheinigung|arbeitsunfähig|' +
+  'tilt|schlaflabor|augenklinik|augen lasern|augenheilkunde|kontrolltermin|check-?up|krankmeldung|hebamme|akupunktur|ernährungsberatung|gesundheitsamt|krankschreibung|au abholen|au-bescheinigung|arbeitsunfähig|' +
   '\\S*log(e|in|ie)(?![a-zäöüß])|blutabnahme|blutentnahme|blutbild|' +
   '\\S*therapie|\\S*therapeut|physio|ergotherap|logopäd|krankengymnastik|osteopath|manuelle|lymph|massage|psychiater|psycholog|psychotherap|reha|' +
   '\\S*untersuchung|ekg|herzecho|herzultraschall|sonografie|sono(?![a-zäöüß])|mrt|ct(?![a-zäöüß])|röntgen|szinti|schellong|kipptisch|langzeit|holter|infusion|impfung|spritze|op(?![a-zäöüß])|operation|nachsorge|vorsorge|' +
@@ -72,7 +72,7 @@ const MEDICAL_STRONG = B(MED_SRC);
 // Kurzwörter zählen nur allein (max. 2 Wörter) oder mit medizinischem Zusammenhang („Logo entwerfen“, „1 KG Kartoffeln“ nicht)
 const SHORT = B('logo|echo|kg|ergo|labor|ultraschall|physio|reha|op')
 const SHORT_END = /(?<![a-zäöüß])(logo|echo|kg|ergo|labor|ultraschall|physio|reha|op)(?![a-zäöüß])/i;
-const MED_CONTEXT = B('termin|praxis|dr\\.|herz|befund|ergebnis|blut|arzt|ärzt|klinik|kontrolle|nachsorge|sport|schulter|knie|rücken|bein');
+const MED_CONTEXT = B('frau|herr|termin|praxis|dr\\.|herz|befund|ergebnis|blut|arzt|ärzt|klinik|kontrolle|nachsorge|sport|schulter|knie|rücken|bein');
 const MEDICAL = { test: (t: string) => {
   if (MEDICAL_STRONG.test(t)) return true;
   if (SHORT_END.test(t) && SHORT.test(t)) { const w = t.trim().split(/\s+/).filter(Boolean); return w.length === 1 || (w.length === 2 && /^[A-ZÄÖÜ]/.test(w[1])) || MED_CONTEXT.test(t); } // „Physio Müller“ ja, „Logo entwerfen“ nein
@@ -80,7 +80,7 @@ const MEDICAL = { test: (t: string) => {
 } };
 const KIND_RULES: [EventKind, RegExp][] = [
   ['Arzttermin', MEDICAL],
-  ['Behördentermin', B('\\S*amt(?![a-zäöüß])|amtsgericht|\\S*gericht|ämter|jobcenter|behörde|bürgerbüro|bürgeramt|sozialamt|wohngeld|krankenkasse|viactiv|aok|tk(?![a-zäöüß])|rentenversicherung|versorgungsamt|gericht|anwalt|anwältin|notar|\\S*bank(?![a-zäöüß])|sparkasse|post(?![a-zäöüß])|postbank|postfiliale|wbs|wohnungsbesichtigung|besichtigung|vermieter')],
+  ['Behördentermin', B('\\S*amt(?![a-zäöüß])|amtsgericht|\\S*gericht|ämter|jobcenter|behörde|bürgerbüro|bürgeramt|sozialamt|wohngeld|krankenkasse|viactiv|aok|tk(?![a-zäöüß])|rentenversicherung|versorgungsamt|gericht|anwalt|anwältin|notar|bank(?![a-zäöüß])|bankberatung|bankfiliale|sparkasse|volksbank|commerzbank|post(?![a-zäöüß])|postbank|postfiliale|rathaus|wbs|wohnungsbesichtigung|besichtigung|vermieter')],
   ['Betreuungstermin', B('betreuung|betreuer|assistenz|pflegedienst|alltagshilfe|haushaltshilfe|sozialarbeit|eingliederungshilfe')],
   ['Einkauf', B('einkauf|einkaufen|supermarkt|rewe|edeka|aldi|lidl|penny|netto|kaufland|drogerie|dm(?![a-zäöüß])|rossmann|apotheke|shoppen')],
   ['Besuch', B('besuch|treffen|kaffee (trinken|mit)|café|geburtstagsfeier|geburtstag bei|party|essen gehen|date(?![a-zäöüß])|theater|kino|konzert|verabredung')],
