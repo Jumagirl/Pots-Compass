@@ -101,7 +101,7 @@ const ME = /(?<![a-zäöüß])(ich|hab|habe|bin|mich|mir)(?![a-zäöüß])/;
 const TODAY = /(?<![a-zäöüß])(heute|jetzt|gerade|grad|eben|vorhin)(?![a-zäöüß])/;
 // Tätigkeiten anderer Personen („meine Mutter hat gekocht“, „gekocht hat mein Freund“, „sie ist umgekippt“)
 const PEOPLE = '(mutter|mama|vater|papa|freundin|freund|schwester|bruder|oma|opa|partner|partnerin|mann|frau|kollegin|kollege|nachbarin|nachbar|tochter|sohn|katze|hund|betreuerin|betreuer)';
-const OTHER = new RegExp(`(?<![a-zäöüß])(mein|meine|meiner|unser|unsere|die|der) ${PEOPLE} (\\S+ )?(hat|ist|war|hatte|hatten|sind|wurde)(?![a-zäöüß])|(?<![a-zäöüß])(hat|ist|war|hatte) (mein|meine|unser|unsere) ${PEOPLE}|(^| )(sie|er|jemand|die anderen) (hat|ist|war|hatte)(?![a-zäöüß])`);
+const OTHER = new RegExp(`(?<![a-zäöüß])(mein|meine|meiner|unser|unsere|die|der) ${PEOPLE} (\\S+ )?(hat|ist|war|hatte|hatten|sind|wurde)(?![a-zäöüß])|(?<![a-zäöüß])(hat|ist|war|hatte) (mein|meine|unser|unsere) ${PEOPLE}|(^| )(sie|er|die|der|jemand|die anderen) (hat|ist|war|hatte)(?![a-zäöüß])`);
 const PASTDAY = /(?<![a-zäöüß])(vorgestern|gestern)(?![a-zäöüß])/;
 const LONGAGO = /(?<![a-zäöüß])((letzte|letzten|vorige|vorigen|vergangene|vergangenen) (woche|wochen|monat|tage)|vor (\S+) (tagen|wochen|monaten)|neulich|letztens)(?![a-zäöüß])/;
 const TOMORROW = /(?<!heute |am |gestern |vorgestern )(?<![a-zäöüß])morgen(?![a-zäöüß])/;
@@ -134,12 +134,13 @@ function durationOf(seg: string): number | undefined {
   for (let i = 0; i < ws.length; i++) {
     const isH = /^(stunden|stunde|std|h)$/.test(ws[i]), isM = /^(minuten|minute|min)$/.test(ws[i]);
     if (!isH && !isM) continue;
+    if (ws[i - 2] === 'vor' || ws[i - 1] === 'vor') continue; // „vor zwei Stunden“ ist ein Zeitpunkt
     const prev = ws[i - 1] || ''; let n = toNum(prev);
     if (n === undefined && ARTICLE.test(prev)) n = 1;
     if (n === undefined) continue;
     return isH ? n * 60 : n;
   }
-  const m = seg.match(/(\d+(?:\.\d+)?) ?h(?![a-zäöüß])/); if (m) return Number(m[1]) * 60;
+  const m = seg.match(/(?<!vor )(\d+(?:\.\d+)?) ?h(?![a-zäöüß])/); if (m) return Number(m[1]) * 60;
   return undefined;
 }
 
@@ -148,6 +149,8 @@ function timeOf(seg: string, now: number, shift = 0): number | undefined {
   const ref = shift ? d.getTime() + 24 * HOUR : now;
   const at = (h: number, mi = 0) => { const t = new Date(d); t.setHours(h, mi, 0, 0); if (!shift && t.getTime() > now + HOUR) t.setDate(t.getDate() - 1); return t.getTime(); };
   const pm = (h: number) => (h < 8 && d.getHours() >= 12 ? h + 12 : h);
+  const ago = seg.match(/vor (\S+) (stunden|stunde|minuten|minute)(?![a-zäöüß])/);
+  if (ago && !shift) { let n = toNum(ago[1]); if (n === undefined && ARTICLE.test(ago[1])) n = 1; if (n === undefined && /^(halben|halbe)$/.test(ago[1])) n = 0.5; if (n !== undefined) return now - n * (/stunde/.test(ago[2]) ? HOUR : 60000); }
   const half = seg.match(/um halb (\S+)/); if (half) { const n = toNum(half[1]); if (n !== undefined && n >= 1 && n <= 12) return at(pm(n - 1), 30); }
   const m = seg.match(/um (\d{1,2})(?:[:.](\d{2}))?(?: uhr)?/) || seg.match(/(\d{1,2}) uhr/) || seg.match(/um (\S+) uhr/);
   if (m) { const h = toNum(m[1]); const mi = Number(m[2] || 0); if (h !== undefined && h <= 23) return at(h <= 12 ? pm(h) : h, mi); }
@@ -177,17 +180,23 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
     if (NEG_CHUNK.test(chunk) && !/nicht (so|mehr|ganz)/.test(chunk)) continue; // „heute nicht geduscht“, „weder … noch …“
     if (IRREAL.test(chunk)) continue; // Wunsch/Möglichkeit
     if (MAYBE.test(chunk) && !PAST.test(chunk)) continue; // „vielleicht gehe ich später noch einkaufen“
-    let cursor = 0;
-    const clauses = chunk.split(/ und dann | dann | danach | außerdem | und | später | anschließend /).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
+    let cursor = 0; let futureCarry = false;
+    const clauses = chunk.split(/ und dann | dann | danach | außerdem | und | später | anschließend | (?=(?:heute|gestern|vorgestern|jetzt) )/).map(s => ' ' + s.trim() + ' ').filter(s => s.trim());
     for (const cl of clauses) {
       if (/(?<![a-zäöüß])vorgestern(?![a-zäöüß])/.test(cl)) dayCtx = -2;
       else if (PASTDAY.test(cl)) dayCtx = -1;
       else if (LONGAGO.test(cl)) dayCtx = 'skip';
+      else if (TOMORROW.test(cl)) dayCtx = 'skip'; // „morgen früh hab ich einen Arzttermin“
       else if (TODAY.test(cl)) dayCtx = 0;
       const visit = /(zu besuch|besuch gekommen|vorbeigekommen|vorbei gekommen)/.test(cl);
       if (OTHER.test(cl)) subjOther = true; else if (ME.test(cl)) subjOther = false;
       if (dayCtx === 'skip' || (subjOther && !visit)) continue; // länger her / andere Person
-      if ((FUTURE.test(cl) || TOMORROW.test(cl)) && !PAST.test(cl)) continue;
+      // Absicht gilt auch für den nächsten Teilsatz („ich plane | heute abend zu kochen“), bis eine Vergangenheit kommt
+      const intent = (FUTURE.test(cl) || TOMORROW.test(cl) || / zu [a-zäöüß]+en(?![a-zäöüß])/.test(cl)) && !PAST.test(cl);
+      if (PAST.test(cl)) futureCarry = false;
+      if (intent || futureCarry) { futureCarry = true; continue; }
+      if (/(hab|habe|hätte) (ich )?(noch )?(einen|nen|'nen|ein) (arzt|\S*)?termin/.test(cl) && !/(war|hatte)/.test(cl)) continue; // anstehender Termin
+      if (/(zugeschaut|zugesehen|zugehört|zuschauen)/.test(cl)) continue; // nur dabei gewesen
       if (MAYBE.test(cl) && !PAST.test(cl)) continue;
       const shift = dayCtx;
       const found: { id: string; idx: number }[] = []; const taken: [number, number][] = [];
@@ -331,12 +340,34 @@ export function parseSpeech(text: string, data: Data, now = Date.now()): ParseRe
   // ---------- Crash (nur unverneint, nicht in der Zukunft) ----------
   let crash: Crash | undefined;
   const cm = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz').exec(T);
-  const crashOver = /(vorbei|überstanden|vorüber|zu ende|gewesen|letzte|letzten|gestern|vorgestern|neulich|von letzter|angst vor|nicht crashen|vermeiden)/.test(T) || (/(?<![a-zäöüß])(hatte|hatten|war)(?![a-zäöüß])/.test(T) && !/(?<![a-zäöüß])heute(?![a-zäöüß])/.test(T));
-  if (cm && cm.index !== undefined && !masked.has(wordIndex(T, cm.index)) && !crashOver && !negatedAt(WS, wordIndex(T, cm.index), 3) && !FUTURE.test(T.slice(Math.max(0, cm.index - 25), cm.index)) && !IRREAL.test(T)) {
+  // Crash: pro Teilsatz prüfen – Gegenwart („bin im Crash“, „immer noch“) zählt, auch wenn ein anderer Teil verneint oder vergangen ist
+  const CR = W('crash\\w*|gecrasht|zusammengebrochen|totaler absturz');
+  let crashStart: number | undefined; let pastCrashTime: number | undefined;
+  for (const part of T.split(/[.,]| aber | und | sondern | doch /)) {
+    const pt = ' ' + part.trim() + ' '; const m = CR.exec(pt); if (!m || m.index === undefined) continue;
+    const pw = words(pt); const ci = wordIndex(pt, m.index);
+    if (pw.slice(Math.max(0, ci - 3), ci).some(w => NEG.test(w)) || /angst vor|nicht crashen|vermeiden|hoffe/.test(pt) || OTHER.test(pt) || IRREAL.test(pt)) continue;
+    if (FUTURE.test(pt.slice(0, m.index)) && !/(bin|immer noch|noch im|gerade|jetzt)/.test(pt)) continue;
+    const present = /(?<![a-zäöüß])(bin|crashe|immer noch|noch im|gerade|grad|jetzt|stecke)(?![a-zäöüß])/.test(pt);
+    const over = /(vorbei|überstanden|vorüber|zu ende|gewesen|letzte|letzten|neulich|von letzter)/.test(pt);
+    if (over && !present) continue;
+    if (present) { crashStart = crashStart ?? now; continue; }
+    if (/(?<![a-zäöüß])(hatte|war|hab|habe)(?![a-zäöüß])/.test(pt)) {
+      const sh = /vorgestern/.test(pt) ? -2 : /gestern/.test(pt) ? -1 : 0;
+      if (sh === 0 && !/heute/.test(pt) && !timeOf(pt, now, 0)) { pastCrashTime = pastCrashTime ?? now; continue; }
+      const t = timeOf(pt, now, sh) ?? (sh ? (() => { const d = new Date(now); d.setDate(d.getDate() + sh); d.setHours(12, 0, 0, 0); return d.getTime(); })() : now);
+      pastCrashTime = Math.min(pastCrashTime ?? t, t); crashStart = crashStart ?? t; // „gestern hatte ich einen Crash“ → Beginn gestern
+      continue;
+    }
+    crashStart = crashStart ?? now;
+  }
+  // „hatte gestern einen Crash und bin immer noch drin“ → Beginn gestern
+  if (crashStart !== undefined && pastCrashTime !== undefined) crashStart = Math.min(crashStart, pastCrashTime);
+  if (crashStart !== undefined) {
     const sev = Math.max(6, ...Object.values(ck.symptoms));
-    const cStart = Math.min(now, timeOf(T, now, 0) ?? now);
+    const cStart = Math.min(now, crashStart);
     crash = { id: uid(), start: cStart, severity: sev, onset: /plötzlich|auf einmal/.test(T) ? 'ploetzlich' : /schleichend|langsam/.test(T) ? 'schleichend' : 'unbekannt', symptoms: Object.entries(ck.symptoms).filter(([, v]) => v >= 5).map(([k]) => k), bedbound: /(bettlägerig|komme nicht aus dem bett|liege flach|nur im bett)/.test(T), triggers: [...ck.triggers], category: 'unklar', auto: false, status: 'bestaetigt', note: `Gesprochen: „${text.trim()}“` };
-    lines.push(`Crash ab ${cStart < now - 30 * 60000 ? new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
+    lines.push(`Crash ab ${cStart < now - 30 * 60000 ? dayWord(cStart, now) + new Date(cStart).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'jetzt'} · Schwere ${sev}${crash.bedbound ? ' · bettlägerig' : ''}`);
   }
   return { activities, durStated, timeStated, checkin: ckUsed ? ck : undefined, crash, lines, warnings, understood: activities.length > 0 || ckUsed || !!crash };
 }
